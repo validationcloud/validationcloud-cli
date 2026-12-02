@@ -26,7 +26,7 @@ jobs:
     needs: [ci]
     # semantic-release verifies npm auth on every run, even with nothing to release, so the job waits until the npm trusted publisher is linked.
     if: vars.NPM_TRUSTED_PUBLISHING == 'true'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     outputs:
       # Empty when semantic-release found nothing to release.
@@ -81,7 +81,7 @@ jobs:
     needs: [release]
     # A skipped needs result would otherwise skip this job silently; run whenever the release job succeeded and published a version.
     if: ${{ !cancelled() && needs.release.result == 'success' && needs.release.outputs.version != '' }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions: {}
     env:
