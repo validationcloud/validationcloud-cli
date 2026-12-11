@@ -1,4 +1,3 @@
-import { randomBytes } from "node:crypto";
 import type {
   OAuthClientInformationContext,
   OAuthClientMetadata,
@@ -8,40 +7,32 @@ import type {
   StoredOAuthTokens,
 } from "@modelcontextprotocol/client";
 import { AuthRequiredError } from "./auth-required-error.ts";
+import { CLI_CLIENT_METADATA } from "./cli-oauth-client.ts";
 import type { CredentialStore } from "./credential-store.ts";
 import { REDIRECT_URL } from "./loopback-listener.ts";
 import { RefreshFailedError } from "./refresh-failed-error.ts";
 
-const DEFAULT_SCOPES = ["openid", "profile", "email"];
-
-export type VcOAuthProviderOptions = {
+export type RefreshOAuthProviderOptions = {
   store: CredentialStore;
   key: string;
-  onRedirect: ((authorizationUrl: URL) => Promise<void>) | undefined;
-  ignoreStoredTokens: boolean;
 };
 
 function sameIssuer(left: string, right: string): boolean {
   return left.replace(/\/$/u, "") === right.replace(/\/$/u, "");
 }
 
-export class VcOAuthProvider implements OAuthClientProvider {
-  readonly #options: VcOAuthProviderOptions;
-  #codeVerifier: string | undefined;
-  #state: string | undefined;
+// Renews the stored session and never starts a new one: where the SDK would authorize or register, it throws.
+export class RefreshOAuthProvider implements OAuthClientProvider {
+  readonly #options: RefreshOAuthProviderOptions;
   #discoveryState: OAuthDiscoveryState | undefined;
-  #loginTokens: StoredOAuthTokens | undefined;
   #handedOutRefreshToken: string | undefined;
   #tokensInvalidated = false;
 
-  constructor(options: VcOAuthProviderOptions) {
+  constructor(options: RefreshOAuthProviderOptions) {
     this.#options = options;
   }
 
-  get #isLogin(): boolean {
-    return this.#options.ignoreStoredTokens;
-  }
-
+  // Without a redirect URL the SDK requests tokens as a client that has no user.
   // oxlint-disable-next-line eslint/class-methods-use-this -- OAuthClientProvider is an instance interface
   get redirectUrl(): string {
     return REDIRECT_URL;
@@ -49,29 +40,16 @@ export class VcOAuthProvider implements OAuthClientProvider {
 
   // oxlint-disable-next-line eslint/class-methods-use-this -- OAuthClientProvider is an instance interface
   get clientMetadata(): OAuthClientMetadata {
-    return {
-      client_name: "Validation Cloud CLI (valcloud)",
-      redirect_uris: [REDIRECT_URL],
-      grant_types: ["authorization_code", "refresh_token"],
-      response_types: ["code"],
-      token_endpoint_auth_method: "none",
-      scope: [...DEFAULT_SCOPES, "offline_access"].join(" "),
-    };
+    return CLI_CLIENT_METADATA;
   }
 
-  // One value per provider, so the loopback listener can be told the state before the SDK builds the URL.
-  state(): string {
-    this.#state ??= randomBytes(32).toString("base64url");
-    return this.#state;
-  }
-
+  // Tokens refresh only under the client they were issued to, which may predate the CLI's client ID metadata document.
   async clientInformation(
     context?: OAuthClientInformationContext,
-  ): Promise<StoredOAuthClientInformation | undefined> {
+  ): Promise<StoredOAuthClientInformation> {
     const entry = await this.#options.store.read(this.#options.key);
     const client = entry?.client;
-    if (this.#isLogin) return client;
-    // The SDK registers a new client when this returns nothing or a client of another issuer; only login may do that.
+    // The SDK registers a new client dynamically when this returns nothing or a client of another issuer.
     if (client === undefined) throw new AuthRequiredError();
     if (
       context !== undefined &&
@@ -86,17 +64,14 @@ export class VcOAuthProvider implements OAuthClientProvider {
   async saveClientInformation(client: StoredOAuthClientInformation): Promise<void> {
     const { store, key } = this.#options;
     await store.withLock(async () => {
-      if (!this.#isLogin) {
-        // Outside login the SDK may only stamp the issuer onto the client that login registered.
-        const stored = await store.read(key);
-        if (stored?.client?.client_id !== client.client_id) throw new AuthRequiredError();
-      }
+      // The SDK may only stamp the issuer onto the client that login stored.
+      const stored = await store.read(key);
+      if (stored?.client?.client_id !== client.client_id) throw new AuthRequiredError();
       await store.update(key, (entry) => ({ ...entry, client }));
     });
   }
 
   async tokens(): Promise<StoredOAuthTokens | undefined> {
-    if (this.#isLogin) return this.#loginTokens;
     const entry = await this.#options.store.read(this.#options.key);
     const tokens = entry?.tokens;
     this.#handedOutRefreshToken = tokens?.refresh_token;
@@ -104,41 +79,32 @@ export class VcOAuthProvider implements OAuthClientProvider {
   }
 
   async saveTokens(tokens: StoredOAuthTokens): Promise<void> {
-    const keepRefreshToken = !this.#isLogin && tokens.refresh_token === undefined;
-    this.#loginTokens = tokens;
     this.#tokensInvalidated = false;
     await this.#options.store.update(this.#options.key, (entry) => ({
       ...entry,
       tokens:
-        keepRefreshToken && entry.tokens?.refresh_token !== undefined
+        tokens.refresh_token === undefined && entry.tokens?.refresh_token !== undefined
           ? { ...tokens, refresh_token: entry.tokens.refresh_token }
           : tokens,
       tokensSavedAtMs: Date.now(),
     }));
   }
 
-  async redirectToAuthorization(authorizationUrl: URL): Promise<void> {
-    if (this.#options.onRedirect === undefined) {
-      // The SDK falls back to a new authorization when a refresh fails for a non-OAuth reason (5xx, network).
-      if (this.#handedOutRefreshToken !== undefined && !this.#tokensInvalidated) {
-        throw new RefreshFailedError();
-      }
-      throw new AuthRequiredError();
+  redirectToAuthorization(): never {
+    // The SDK falls back to a new authorization when a refresh fails for a non-OAuth reason (5xx, network).
+    if (this.#handedOutRefreshToken !== undefined && !this.#tokensInvalidated) {
+      throw new RefreshFailedError();
     }
-    // The server's resource metadata omits offline_access, but the authorization server grants it.
-    const requested = authorizationUrl.searchParams.get("scope")?.split(" ") ?? DEFAULT_SCOPES;
-    const scopes = new Set([...requested, "offline_access"]);
-    authorizationUrl.searchParams.set("scope", [...scopes].join(" "));
-    await this.#options.onRedirect(authorizationUrl);
+    throw new AuthRequiredError();
   }
 
-  saveCodeVerifier(codeVerifier: string): void {
-    this.#codeVerifier = codeVerifier;
-  }
+  // The SDK saves a verifier before every redirect, including the one this provider refuses.
+  // oxlint-disable-next-line eslint/class-methods-use-this, eslint/no-empty-function -- OAuthClientProvider is an instance interface
+  saveCodeVerifier(): void {}
 
-  codeVerifier(): string {
-    if (this.#codeVerifier === undefined) throw new Error("no PKCE code verifier was saved");
-    return this.#codeVerifier;
+  // oxlint-disable-next-line eslint/class-methods-use-this -- OAuthClientProvider is an instance interface
+  codeVerifier(): never {
+    throw new AuthRequiredError();
   }
 
   saveDiscoveryState(state: OAuthDiscoveryState): void {
@@ -174,16 +140,9 @@ export class VcOAuthProvider implements OAuthClientProvider {
   ): Promise<void> {
     if (scope === "discovery") {
       this.#discoveryState = undefined;
-    } else if (scope === "verifier") {
-      this.#codeVerifier = undefined;
     } else if (scope === "client") {
       await this.#options.store.update(this.#options.key, ({ client: _client, ...rest }) => rest);
-    } else if (this.#isLogin) {
-      this.#loginTokens = undefined;
-      if (scope === "all") {
-        await this.#options.store.update(this.#options.key, ({ client: _client, ...rest }) => rest);
-      }
-    } else {
+    } else if (scope !== "verifier") {
       await this.#invalidateStoredTokens(scope === "all");
     }
   }

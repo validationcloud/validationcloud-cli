@@ -1,12 +1,13 @@
 import { timingSafeEqual } from "node:crypto";
 import { createServer } from "node:http";
 import type { IncomingMessage, Server, ServerResponse } from "node:http";
+import { CliFailureError, createFailure } from "#core/cli-failure";
 import { parseCallbackOutcome } from "#core/parse-callback-outcome";
 import { renderCallbackPage } from "#core/render-callback-page";
 
 export const LOOPBACK_PORT = 38_417;
 const CALLBACK_PATH = "/callback";
-// The registered redirect stays on localhost; changing it needs a new Auth0 registration.
+// Must equal redirect_uris in the client document the gateway serves (mcp-gateway internal/gateway/oauth_cli_client.go).
 export const REDIRECT_URL = `http://localhost:${LOOPBACK_PORT}${CALLBACK_PATH}`;
 
 // The page loads only Google Fonts; the callback URL's code and state must never leave the machine.
@@ -113,7 +114,15 @@ export async function startLoopbackListener(
   }
 
   const timer = setTimeout(() => {
-    reject(new Error(`login timed out after ${Math.round(timeoutMs / 60_000)} minutes`));
+    reject(
+      new CliFailureError(
+        createFailure(
+          "runtime",
+          `login timed out after ${Math.round(timeoutMs / 60_000)} minutes`,
+          "if the browser showed an error page instead of a sign-in page, the authorization server does not know valcloud's client ID",
+        ),
+      ),
+    );
   }, timeoutMs);
 
   return {

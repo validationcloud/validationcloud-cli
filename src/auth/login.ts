@@ -1,8 +1,8 @@
 import { UnauthorizedError } from "@modelcontextprotocol/client";
 import type { CredentialStore } from "./credential-store.ts";
+import { LoginOAuthProvider } from "./login-oauth-provider.ts";
 import { LOOPBACK_PORT, startLoopbackListener } from "./loopback-listener.ts";
 import { openBrowser } from "./open-browser.ts";
-import { VcOAuthProvider } from "./vc-oauth-provider.ts";
 import { createMcpConnection } from "#mcp/connect-mcp-client";
 import { parseBrowserUrl } from "#core/parse-browser-url";
 import type { ResolvedGateway } from "#core/resolve-gateway";
@@ -19,10 +19,9 @@ export type LoginOptions = {
 
 export async function runLogin(options: LoginOptions): Promise<void> {
   const { gateway, store, tell } = options;
-  const provider = new VcOAuthProvider({
+  const provider = new LoginOAuthProvider({
     store,
     key: gateway.url,
-    ignoreStoredTokens: true,
     onRedirect: async (authorizationUrl) => {
       const parsed = parseBrowserUrl(authorizationUrl.href);
       if (!parsed.ok) throw new Error(parsed.error);

@@ -8,7 +8,8 @@ import { withSdkConsoleCaptured } from "#auth/capture-sdk-console";
 import { createCredentialStore } from "#auth/credential-store";
 import type { CredentialEntry, CredentialStore } from "#auth/credential-store";
 import { RefreshFailedError } from "#auth/refresh-failed-error";
-import { VcOAuthProvider } from "#auth/vc-oauth-provider";
+import { RefreshOAuthProvider } from "#auth/refresh-oauth-provider";
+import { LoginOAuthProvider } from "#auth/login-oauth-provider";
 import { startMockAuthorizationServer } from "./auth-mock-authorization-server.ts";
 import type { MockAuthorizationServer } from "./auth-mock-authorization-server.ts";
 
@@ -20,8 +21,8 @@ let store: CredentialStore;
 let server: MockAuthorizationServer;
 let key: string;
 
-function storedProvider(): VcOAuthProvider {
-  return new VcOAuthProvider({ store, key, onRedirect: undefined, ignoreStoredTokens: false });
+function storedProvider(): RefreshOAuthProvider {
+  return new RefreshOAuthProvider({ store, key });
 }
 
 async function seed(client: CredentialEntry["client"]): Promise<void> {
@@ -37,8 +38,24 @@ async function seed(client: CredentialEntry["client"]): Promise<void> {
   }));
 }
 
-function runAuth(provider: VcOAuthProvider): ReturnType<typeof withSdkConsoleCaptured> {
-  return withSdkConsoleCaptured(() => auth(provider, { serverUrl: new URL(server.mcpUrl) }));
+function loginProvider(redirects: URL[]): LoginOAuthProvider {
+  return new LoginOAuthProvider({
+    store,
+    key,
+    onRedirect: (authorizationUrl) => {
+      redirects.push(authorizationUrl);
+      return Promise.resolve();
+    },
+  });
+}
+
+function runAuth(
+  provider: LoginOAuthProvider | RefreshOAuthProvider,
+  authorizationCode?: string,
+): ReturnType<typeof withSdkConsoleCaptured> {
+  return withSdkConsoleCaptured(() =>
+    auth(provider, { serverUrl: new URL(server.mcpUrl), authorizationCode }),
+  );
 }
 
 beforeEach(async () => {
@@ -167,5 +184,110 @@ describe("the OAuth provider outside login", () => {
     const entry = await store.read(key);
 
     expect(entry?.tokens?.refresh_token).toBe("rt-newer");
+  });
+});
+
+describe("the OAuth provider during login", () => {
+  it("signs in as the client ID metadata document and stores it with the tokens", async () => {
+    server.acceptAuthorizationCode("code-1");
+    const redirects: URL[] = [];
+    const provider = loginProvider(redirects);
+    const redirected = await runAuth(provider);
+    const authorized = await runAuth(provider, "code-1");
+
+    expect([redirected, authorized]).toStrictEqual([
+      { status: "fulfilled", value: "REDIRECT", suppressedCount: 0 },
+      { status: "fulfilled", value: "AUTHORIZED", suppressedCount: 0 },
+    ]);
+    expect(redirects.map((url) => url.searchParams.get("client_id"))).toStrictEqual([
+      "https://mcp.validationcloud.io/oauth/cli/client.json",
+    ]);
+    expect(server.registrations).toStrictEqual([]);
+
+    const entry = await store.read(key);
+
+    expect(entry?.client).toStrictEqual({
+      client_id: "https://mcp.validationcloud.io/oauth/cli/client.json",
+      issuer: server.issuer,
+    });
+    expect(entry?.tokens?.refresh_token).toBe("rt-1");
+  });
+
+  it("stores a session that refreshes without registering", async () => {
+    server.acceptAuthorizationCode("code-1");
+    const provider = loginProvider([]);
+    await runAuth(provider);
+    await runAuth(provider, "code-1");
+    const refreshed = await runAuth(storedProvider());
+
+    expect(refreshed).toStrictEqual({
+      status: "fulfilled",
+      value: "AUTHORIZED",
+      suppressedCount: 0,
+    });
+    expect(server.registrations).toStrictEqual([]);
+
+    const entry = await store.read(key);
+
+    expect(entry?.tokens?.refresh_token).toBe("rt-2");
+  });
+
+  it("ignores the client an earlier version registered and leaves its session until the code is exchanged", async () => {
+    await seed({ client_id: "registered-1", issuer: server.issuer });
+    const redirects: URL[] = [];
+    await runAuth(loginProvider(redirects));
+
+    expect(redirects.map((url) => url.searchParams.get("client_id"))).toStrictEqual([
+      "https://mcp.validationcloud.io/oauth/cli/client.json",
+    ]);
+    await expect(store.read(key)).resolves.toStrictEqual({
+      client: { client_id: "registered-1", issuer: server.issuer },
+      tokens: {
+        access_token: EXPIRED_ACCESS_TOKEN,
+        token_type: "Bearer",
+        refresh_token: "rt-seed",
+        issuer: server.issuer,
+      },
+      tokensSavedAtMs: 0,
+    });
+  });
+
+  it("leaves the earlier session when the code exchange fails", async () => {
+    await seed({ client_id: "registered-1", issuer: server.issuer });
+    const provider = loginProvider([]);
+    await runAuth(provider);
+    const exchanged = await runAuth(provider, "code-1");
+
+    expect(exchanged).toStrictEqual({
+      status: "rejected",
+      reason: expect.objectContaining({ code: "invalid_grant" }) as unknown,
+      suppressedCount: 1,
+    });
+    await expect(store.read(key)).resolves.toStrictEqual({
+      client: { client_id: "registered-1", issuer: server.issuer },
+      tokens: {
+        access_token: EXPIRED_ACCESS_TOKEN,
+        token_type: "Bearer",
+        refresh_token: "rt-seed",
+        issuer: server.issuer,
+      },
+      tokensSavedAtMs: 0,
+    });
+  });
+
+  it("fails before redirecting or registering when the server does not accept client ID metadata documents", async () => {
+    server.stopAdvertisingClientIdMetadataDocuments();
+    const redirects: URL[] = [];
+    const run = await runAuth(loginProvider(redirects));
+
+    expect(run).toStrictEqual({
+      status: "rejected",
+      reason: expect.objectContaining({
+        message: expect.stringContaining("does not accept Client ID Metadata Documents") as unknown,
+      }) as unknown,
+      suppressedCount: 0,
+    });
+    expect(redirects).toStrictEqual([]);
+    expect(server.registrations).toStrictEqual([]);
   });
 });

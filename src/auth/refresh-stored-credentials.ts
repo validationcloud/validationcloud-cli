@@ -3,7 +3,7 @@ import type { FetchLike } from "@modelcontextprotocol/client";
 import type { CredentialStore } from "./credential-store.ts";
 import type { Credentials } from "./resolve-credentials.ts";
 import { notLoggedIn } from "./not-logged-in.ts";
-import { VcOAuthProvider } from "./vc-oauth-provider.ts";
+import { RefreshOAuthProvider } from "./refresh-oauth-provider.ts";
 import type { ResolvedGateway } from "#core/resolve-gateway";
 import { isExpired, resolveTokenExpiry } from "#core/token-expiry";
 
@@ -43,12 +43,7 @@ export async function refreshStoredCredentials(
       return { source: "stored", accessToken: entry.tokens.access_token, entry };
     }
 
-    const provider = new VcOAuthProvider({
-      store,
-      key: gatewayUrl,
-      onRedirect: undefined,
-      ignoreStoredTokens: false,
-    });
+    const provider = new RefreshOAuthProvider({ store, key: gatewayUrl });
     await auth(provider, {
       serverUrl: new URL(gateway.url),
       fetchFn: fetchWithTimeout(requestTimeoutMs),

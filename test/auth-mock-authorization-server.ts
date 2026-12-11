@@ -8,6 +8,7 @@ import {
 } from "./mock-authorization-metadata.ts";
 import { readBody, sendJson } from "./http-json.ts";
 import { createGate } from "./create-gate.ts";
+import { mockAccessToken } from "./mock-access-token.ts";
 import type { Gate } from "./create-gate.ts";
 
 type TokenRequest = { grantType: string | null; refreshToken: string | null };
@@ -31,18 +32,18 @@ export type MockAuthorizationServer = {
   gateway: Gate;
   refresh: Gate;
   acceptRefreshToken: (token: string) => void;
+  acceptAuthorizationCode: (code: string) => void;
+  stopAdvertisingClientIdMetadataDocuments: () => void;
   failTokenRequests: (status: 500 | undefined) => void;
   close: () => Promise<void>;
 };
 
-function base64url(value: unknown): string {
-  return Buffer.from(JSON.stringify(value)).toString("base64url");
-}
-
 export async function startMockAuthorizationServer(
   options: MockAuthorizationServerOptions,
 ): Promise<MockAuthorizationServer> {
-  const validRefreshTokens = new Set<string>();
+  // Refresh tokens and authorization codes alike.
+  const validGrants = new Set<string>();
+  let clientIdMetadataDocuments = true;
   const tokenRequests: TokenRequest[] = [];
   const registrations: number[] = [];
   let issued = 0;
@@ -62,7 +63,8 @@ export async function startMockAuthorizationServer(
       });
       return;
     }
-    if (refreshToken === null || !validRefreshTokens.delete(refreshToken)) {
+    const grant = params.get("code") ?? refreshToken;
+    if (grant === null || !validGrants.delete(grant)) {
       await sleep(options.reuseDelayMs);
       sendJson(response, 400, {
         error: "invalid_grant",
@@ -74,9 +76,9 @@ export async function startMockAuthorizationServer(
     if (options.gatedRefresh === true) await refresh.hold();
     issued += 1;
     const rotated = `rt-${issued}`;
-    validRefreshTokens.add(rotated);
+    validGrants.add(rotated);
     sendJson(response, 200, {
-      access_token: `${base64url({ alg: "none" })}.${base64url({ sub: "user-1", exp: Math.floor(Date.now() / 1000) + 3600, n: issued })}.sig`,
+      access_token: mockAccessToken(issued),
       token_type: "Bearer",
       refresh_token: rotated,
       expires_in: 3600,
@@ -106,7 +108,7 @@ export async function startMockAuthorizationServer(
       url.pathname.startsWith("/.well-known/oauth-authorization-server") ||
       url.pathname.startsWith("/.well-known/openid-configuration")
     ) {
-      sendJson(response, 200, authorizationServerMetadata(base));
+      sendJson(response, 200, authorizationServerMetadata(base, clientIdMetadataDocuments));
       return;
     }
     if (url.pathname === "/register") {
@@ -138,7 +140,13 @@ export async function startMockAuthorizationServer(
     gateway,
     refresh,
     acceptRefreshToken(refreshToken) {
-      validRefreshTokens.add(refreshToken);
+      validGrants.add(refreshToken);
+    },
+    acceptAuthorizationCode(code) {
+      validGrants.add(code);
+    },
+    stopAdvertisingClientIdMetadataDocuments() {
+      clientIdMetadataDocuments = false;
     },
     failTokenRequests(status) {
       failureStatus = status;

@@ -3,7 +3,7 @@ import { withSdkConsoleCaptured } from "#auth/capture-sdk-console";
 import { createCredentialStore } from "#auth/credential-store";
 import { createStoredTokenProvider } from "#auth/create-stored-token-provider";
 import { refreshStoredCredentials } from "#auth/refresh-stored-credentials";
-import { VcOAuthProvider } from "#auth/vc-oauth-provider";
+import { RefreshOAuthProvider } from "#auth/refresh-oauth-provider";
 
 export const refreshWorkerPath = import.meta.filename;
 
@@ -39,12 +39,7 @@ async function run(mode: string, credentialsPath: string, argument: string): Pro
     });
     return;
   }
-  const provider = new VcOAuthProvider({
-    store,
-    key: gateway.url,
-    onRedirect: undefined,
-    ignoreStoredTokens: false,
-  });
+  const provider = new RefreshOAuthProvider({ store, key: gateway.url });
   await auth(provider, { serverUrl: new URL(argument) });
 }
 
