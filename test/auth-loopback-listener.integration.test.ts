@@ -1,42 +1,12 @@
-import { createServer } from "node:net";
-import type { Server } from "node:net";
 import { afterEach, describe, expect, it } from "vitest";
 import { startLoopbackListener } from "#auth/loopback-listener";
 import type { LoopbackListener } from "#auth/loopback-listener";
 
-const EXPECTED_STATE = "expected-state-value";
+const listeners: LoopbackListener[] = [];
 
-let listener: LoopbackListener | undefined;
-let blocker: Server | undefined;
-
-function listen(server: Server, host: string, port: number): Promise<void> {
-  return new Promise((resolve, reject) => {
-    server.once("error", reject);
-    server.listen(port, host, () => {
-      resolve();
-    });
-  });
-}
-
-async function freePort(): Promise<number> {
-  const probe = createServer();
-  await listen(probe, "127.0.0.1", 0);
-  const address = probe.address();
-  await new Promise<void>((resolve) => {
-    probe.close(() => {
-      resolve();
-    });
-  });
-  if (address === null || typeof address === "string") throw new Error("no port");
-  return address.port;
-}
-
-async function start(port: number): Promise<LoopbackListener> {
-  listener = await startLoopbackListener({
-    timeoutMs: 60_000,
-    expectedState: EXPECTED_STATE,
-    port,
-  });
+async function start(): Promise<LoopbackListener> {
+  const listener = await startLoopbackListener({ timeoutMs: 60_000 });
+  listeners.push(listener);
   return listener;
 }
 
@@ -50,39 +20,24 @@ async function getResponse(url: string): Promise<{ response: Response; body: str
   return { response, body: await response.text() };
 }
 
-afterEach(async () => {
-  listener?.close();
-  listener = undefined;
-  const current = blocker;
-  blocker = undefined;
-  if (current !== undefined) {
-    await new Promise<void>((resolve) => {
-      current.close(() => {
-        resolve();
-      });
-    });
-  }
+afterEach(() => {
+  for (const listener of listeners.splice(0)) listener.close();
 });
 
 describe("login loopback listener", () => {
   it("answers a forged state with 400 without echoing it and keeps waiting", async () => {
-    const port = await freePort();
-    const { callback } = await start(port);
+    const { redirectUrl, state, callback } = await start();
 
-    await expect(
-      get(`http://127.0.0.1:${port}/callback?code=evil&state=%3Cscript%3Eforged`),
-    ).resolves.toStrictEqual({
+    await expect(get(`${redirectUrl}?code=evil&state=%3Cscript%3Eforged`)).resolves.toStrictEqual({
       status: 400,
       body: "This callback does not belong to the pending valcloud login.\n",
     });
-    await expect(get(`http://127.0.0.1:${port}/callback?code=evil`)).resolves.toStrictEqual({
+    await expect(get(`${redirectUrl}?code=evil`)).resolves.toStrictEqual({
       status: 400,
       body: "This callback does not belong to the pending valcloud login.\n",
     });
 
-    const { status, body } = await get(
-      `http://127.0.0.1:${port}/callback?code=good&state=${EXPECTED_STATE}`,
-    );
+    const { status, body } = await get(`${redirectUrl}?code=good&state=${state}`);
 
     expect(status).toBe(200);
     expect(body).toContain("<h1>You're logged in to Validation Cloud</h1>");
@@ -93,11 +48,8 @@ describe("login loopback listener", () => {
   });
 
   it("serves the page with headers that keep the callback URL from leaking", async () => {
-    const port = await freePort();
-    const { callback } = await start(port);
-    const { response } = await getResponse(
-      `http://127.0.0.1:${port}/callback?code=good&state=${EXPECTED_STATE}`,
-    );
+    const { redirectUrl, state, callback } = await start();
+    const { response } = await getResponse(`${redirectUrl}?code=good&state=${state}`);
     await callback;
 
     expect(response.headers.get("content-type")).toBe("text/html; charset=utf-8");
@@ -109,10 +61,9 @@ describe("login loopback listener", () => {
   });
 
   it("resolves on an error callback that carries the expected state", async () => {
-    const port = await freePort();
-    const { callback } = await start(port);
+    const { redirectUrl, state, callback } = await start();
     const { body } = await get(
-      `http://127.0.0.1:${port}/callback?error=access_denied&error_description=%3Cb%3Eno%3C%2Fb%3E&state=${EXPECTED_STATE}`,
+      `${redirectUrl}?error=access_denied&error_description=%3Cb%3Eno%3C%2Fb%3E&state=${state}`,
     );
     const params = await callback;
 
@@ -123,54 +74,41 @@ describe("login loopback listener", () => {
   });
 
   it("ignores an error callback with a forged state", async () => {
-    const port = await freePort();
-    const { callback } = await start(port);
+    const { redirectUrl, state, callback } = await start();
 
-    await expect(
-      get(`http://127.0.0.1:${port}/callback?error=access_denied&state=forged`),
-    ).resolves.toStrictEqual({
+    await expect(get(`${redirectUrl}?error=access_denied&state=forged`)).resolves.toStrictEqual({
       status: 400,
       body: "This callback does not belong to the pending valcloud login.\n",
     });
 
-    await get(`http://127.0.0.1:${port}/callback?code=good&state=${EXPECTED_STATE}`);
+    await get(`${redirectUrl}?code=good&state=${state}`);
     const params = await callback;
 
     expect(params.get("code")).toBe("good");
   });
 
-  it("accepts the callback on ::1 as well", async () => {
-    const port = await freePort();
-    const { callback } = await start(port);
-    await get(`http://[::1]:${port}/callback?code=ipv6&state=${EXPECTED_STATE}`);
-    const params = await callback;
+  it("reports a callback address on a port of its own, so two logins can wait at once", async () => {
+    const first = await start();
+    const second = await start();
 
-    expect(params.get("code")).toBe("ipv6");
+    expect(first.redirectUrl).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/callback$/u);
+
+    await get(`${second.redirectUrl}?code=second&state=${second.state}`);
+    await get(`${first.redirectUrl}?code=first&state=${first.state}`);
+    const codes = await Promise.all([first.callback, second.callback]);
+
+    expect(codes.map((params) => params.get("code"))).toStrictEqual(["first", "second"]);
   });
 
-  it("fails naming 127.0.0.1 when another process holds it", async () => {
-    const port = await freePort();
-    blocker = createServer();
-    await listen(blocker, "127.0.0.1", port);
+  it("refuses a callback that carries another login's state", async () => {
+    const first = await start();
+    const second = await start();
 
-    await expect(start(port)).rejects.toThrow(
-      /^127\.0\.0\.1:\d+ is already in use; valcloud needs port \d+ free on 127\.0\.0\.1 and ::1 for the login callback/u,
-    );
-  });
-
-  it("fails naming [::1] when another process holds it and releases 127.0.0.1", async () => {
-    const port = await freePort();
-    blocker = createServer();
-    await listen(blocker, "::1", port);
-
-    await expect(start(port)).rejects.toThrow(/^\[::1\]:\d+ is already in use/u);
-
-    const probe = createServer();
-    await listen(probe, "127.0.0.1", port);
-    await new Promise<void>((resolve) => {
-      probe.close(() => {
-        resolve();
-      });
+    await expect(
+      get(`${first.redirectUrl}?code=stolen&state=${second.state}`),
+    ).resolves.toStrictEqual({
+      status: 400,
+      body: "This callback does not belong to the pending valcloud login.\n",
     });
   });
 });

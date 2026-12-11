@@ -9,7 +9,7 @@ import type {
 import { AuthRequiredError } from "./auth-required-error.ts";
 import { CLI_CLIENT_METADATA } from "./cli-oauth-client.ts";
 import type { CredentialStore } from "./credential-store.ts";
-import { REDIRECT_URL } from "./loopback-listener.ts";
+import { REGISTERED_REDIRECT_URL } from "./loopback-listener.ts";
 import { RefreshFailedError } from "./refresh-failed-error.ts";
 
 export type RefreshOAuthProviderOptions = {
@@ -35,7 +35,7 @@ export class RefreshOAuthProvider implements OAuthClientProvider {
   // Without a redirect URL the SDK requests tokens as a client that has no user.
   // oxlint-disable-next-line eslint/class-methods-use-this -- OAuthClientProvider is an instance interface
   get redirectUrl(): string {
-    return REDIRECT_URL;
+    return REGISTERED_REDIRECT_URL;
   }
 
   // oxlint-disable-next-line eslint/class-methods-use-this -- OAuthClientProvider is an instance interface

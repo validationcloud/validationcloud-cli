@@ -42,6 +42,8 @@ function loginProvider(redirects: URL[]): LoginOAuthProvider {
   return new LoginOAuthProvider({
     store,
     key,
+    redirectUrl: "http://127.0.0.1:49152/callback",
+    state: "state-1",
     onRedirect: (authorizationUrl) => {
       redirects.push(authorizationUrl);
       return Promise.resolve();
@@ -199,8 +201,12 @@ describe("the OAuth provider during login", () => {
       { status: "fulfilled", value: "REDIRECT", suppressedCount: 0 },
       { status: "fulfilled", value: "AUTHORIZED", suppressedCount: 0 },
     ]);
-    expect(redirects.map((url) => url.searchParams.get("client_id"))).toStrictEqual([
-      "https://mcp.validationcloud.io/oauth/cli/client.json",
+    expect(redirects.map((url) => Object.fromEntries(url.searchParams))).toMatchObject([
+      {
+        client_id: "https://mcp.validationcloud.io/oauth/cli/client.json",
+        redirect_uri: "http://127.0.0.1:49152/callback",
+        state: "state-1",
+      },
     ]);
     expect(server.registrations).toStrictEqual([]);
 

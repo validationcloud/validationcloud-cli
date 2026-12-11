@@ -1,4 +1,3 @@
-import { randomBytes } from "node:crypto";
 import type {
   OAuthClientInformationContext,
   OAuthClientMetadata,
@@ -9,19 +8,19 @@ import type {
 } from "@modelcontextprotocol/client";
 import { CLI_CLIENT_ID, CLI_CLIENT_METADATA, DEFAULT_SCOPES } from "./cli-oauth-client.ts";
 import type { CredentialStore } from "./credential-store.ts";
-import { REDIRECT_URL } from "./loopback-listener.ts";
 import { CliFailureError, createFailure } from "#core/cli-failure";
 
 export type LoginOAuthProviderOptions = {
   store: CredentialStore;
   key: string;
+  redirectUrl: string;
+  state: string;
   onRedirect: (authorizationUrl: URL) => Promise<void>;
 };
 
 // Holds a login in memory and writes the store once, so an unfinished login leaves the earlier session usable.
 export class LoginOAuthProvider implements OAuthClientProvider {
   readonly #options: LoginOAuthProviderOptions;
-  readonly #state = randomBytes(32).toString("base64url");
   #codeVerifier: string | undefined;
   #discoveryState: OAuthDiscoveryState | undefined;
   #client: StoredOAuthClientInformation | undefined;
@@ -31,9 +30,8 @@ export class LoginOAuthProvider implements OAuthClientProvider {
     this.#options = options;
   }
 
-  // oxlint-disable-next-line eslint/class-methods-use-this -- OAuthClientProvider is an instance interface
   get redirectUrl(): string {
-    return REDIRECT_URL;
+    return this.#options.redirectUrl;
   }
 
   // oxlint-disable-next-line eslint/class-methods-use-this -- OAuthClientProvider is an instance interface
@@ -41,9 +39,8 @@ export class LoginOAuthProvider implements OAuthClientProvider {
     return CLI_CLIENT_METADATA;
   }
 
-  // One value per provider, so the loopback listener can be told the state before the SDK builds the URL.
   state(): string {
-    return this.#state;
+    return this.#options.state;
   }
 
   clientInformation(context?: OAuthClientInformationContext): StoredOAuthClientInformation {
