@@ -61,7 +61,9 @@ describe("the OAuth provider outside login", () => {
 
     expect(run).toStrictEqual({ status: "fulfilled", value: "AUTHORIZED", suppressedCount: 0 });
     expect(server.registrations).toStrictEqual([]);
+
     const entry = await store.read(key);
+
     expect(entry?.tokens?.refresh_token).toBe("rt-1");
     expect(entry?.client).toStrictEqual({ client_id: "cli-client", issuer: server.issuer });
   });
@@ -73,7 +75,9 @@ describe("the OAuth provider outside login", () => {
 
     expect(run).toStrictEqual({ status: "fulfilled", value: "AUTHORIZED", suppressedCount: 1 });
     expect(server.registrations).toStrictEqual([]);
+
     const entry = await store.read(key);
+
     expect(entry?.client).toStrictEqual({ client_id: "cli-client", issuer: server.issuer });
     expect(entry?.tokens?.refresh_token).toBe("rt-1");
   });
@@ -112,7 +116,9 @@ describe("the OAuth provider outside login", () => {
     await expect(
       storedProvider().saveClientInformation({ client_id: "registered-1" }),
     ).rejects.toThrow(AuthRequiredError);
+
     const entry = await store.read(key);
+
     expect(entry?.client).toStrictEqual({ client_id: "cli-client", issuer: server.issuer });
   });
 
@@ -127,7 +133,9 @@ describe("the OAuth provider outside login", () => {
       reason: expect.any(RefreshFailedError) as unknown,
       suppressedCount: 1,
     });
+
     const entry = await store.read(key);
+
     expect(entry?.tokens?.refresh_token).toBe("rt-seed");
   });
 
@@ -157,6 +165,7 @@ describe("the OAuth provider outside login", () => {
     await provider.invalidateCredentials("tokens");
 
     const entry = await store.read(key);
+
     expect(entry?.tokens?.refresh_token).toBe("rt-newer");
   });
 });

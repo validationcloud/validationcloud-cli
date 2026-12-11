@@ -435,7 +435,9 @@ describe("catalog cache", () => {
     await runCli(["tools"], { home });
     server.setMode("ghost-removed");
     const first = await runCli(["demo", "ghost"], { home });
+
     await expect(catalogCacheFiles(home)).resolves.toStrictEqual([]);
+
     server.requests.length = 0;
 
     const second = await runCli(["demo", "list-items"], { home });
@@ -492,7 +494,9 @@ describe("valcloud tools", () => {
     const run = await runCli(["tools", "--json"], { home: await freshHome() });
 
     expect(run.exitCode).toBe(0);
+
     const { tools } = JSON.parse(run.stdout) as { tools: { tool: string; description: string }[] };
+
     expect(tools.find((entry) => entry.tool === "demo.get_item")?.description).toBe(
       "Get one demo item. Items are free to read and need no approval.",
     );
@@ -677,7 +681,9 @@ describe.skipIf(!process.allowedNodeEnvironmentFlags.has("--use-env-proxy"))(
     it("bounds a tool call that runs with a cached catalog, through the proxy", async () => {
       const home = await freshHome();
       const warmUp = await runCli(["tools"], { home });
+
       expect(warmUp.exitCode).toBe(0);
+
       const proxy = await brokenProxy(() => undefined);
 
       const run = await runCli(["demo", "get-item", "a1"], {
@@ -772,7 +778,9 @@ describe("a token refresh that outlives the request timeout", () => {
 
       expect(run.exitCode).toBe(1);
       expect(run.stderr).toContain(`no response from ${mock.mcpUrl} within 7500 ms`);
+
       const entry = await store.read(mock.mcpUrl);
+
       expect(entry?.tokens?.refresh_token).toBe("rt-1");
       await expect(readdir(directory)).resolves.toStrictEqual(["credentials.json"]);
     } finally {

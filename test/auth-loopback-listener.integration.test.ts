@@ -79,12 +79,16 @@ describe("login loopback listener", () => {
       status: 400,
       body: "This callback does not belong to the pending valcloud login.\n",
     });
+
     const { status, body } = await get(
       `http://127.0.0.1:${port}/callback?code=good&state=${EXPECTED_STATE}`,
     );
+
     expect(status).toBe(200);
     expect(body).toContain("<h1>You're logged in to Validation Cloud</h1>");
+
     const params = await callback;
+
     expect(params.get("code")).toBe("good");
   });
 
@@ -128,8 +132,10 @@ describe("login loopback listener", () => {
       status: 400,
       body: "This callback does not belong to the pending valcloud login.\n",
     });
+
     await get(`http://127.0.0.1:${port}/callback?code=good&state=${EXPECTED_STATE}`);
     const params = await callback;
+
     expect(params.get("code")).toBe("good");
   });
 
@@ -158,6 +164,7 @@ describe("login loopback listener", () => {
     await listen(blocker, "::1", port);
 
     await expect(start(port)).rejects.toThrow(/^\[::1\]:\d+ is already in use/u);
+
     const probe = createServer();
     await listen(probe, "127.0.0.1", port);
     await new Promise<void>((resolve) => {
