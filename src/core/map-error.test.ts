@@ -123,6 +123,7 @@ describe("mapErrorFacts", () => {
       ...stored,
       proxy: { variable: "https_proxy", origin: undefined },
     };
+
     expect(mapErrorFacts({ kind: "timeout", timeoutMs: undefined }, unparsable)).toMatchObject({
       message: "no response from https://mcp.example.test/mcp in time",
       hint: "the proxy set in https_proxy is the likely cause: check that it can reach the gateway, or unset it; if the call is slow rather than stuck, raise VC_REQUEST_TIMEOUT_MS",
@@ -271,6 +272,7 @@ describe("exit codes of mapped errors", () => {
       { code: "not_found", message: "endpoint not found", retryAfterSeconds: undefined },
       stored,
     );
+
     expect(exitCodeFor(failure.kind)).toBe(1);
   });
 });

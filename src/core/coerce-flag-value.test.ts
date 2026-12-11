@@ -58,6 +58,7 @@ describe("coerceFlagValue", () => {
 
   it("accepts JSON null only for a nullable property", () => {
     const nullable = { ...property("json"), nullable: true };
+
     expect(coerceFlagValue(nullable, "null")).toStrictEqual({ ok: true, value: null });
     expect(coerceFlagValue(property("json"), "null")).toStrictEqual({
       ok: false,

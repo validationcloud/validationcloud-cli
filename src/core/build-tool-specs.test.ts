@@ -13,6 +13,7 @@ describe("buildToolSpecs", () => {
       ],
       new Set(["auth"]),
     );
+
     expect(specs.map((spec) => spec.toolName)).toStrictEqual(["nodeapi.get_endpoint"]);
   });
 
@@ -27,6 +28,7 @@ describe("buildToolSpecs", () => {
       ],
       new Set(["auth", "tools"]),
     );
+
     expect(unmapped).toStrictEqual([
       { toolName: "ping", reason: "the tool name is not of the form <namespace>.<command>" },
       { toolName: "auth.login", reason: "the namespace 'auth' is a built-in valcloud command" },
@@ -48,6 +50,7 @@ describe("buildToolSpecs", () => {
       ],
       new Set(),
     );
+
     expect(specs.map((spec) => spec.description)).toStrictEqual(["first"]);
   });
 
@@ -59,6 +62,7 @@ describe("buildToolSpecs", () => {
       ],
       new Set(),
     );
+
     expect(specs.map((spec) => `${spec.namespace}/${spec.command}`)).toStrictEqual([
       "a/list",
       "b/list",
@@ -77,6 +81,7 @@ describe("groupByNamespace", () => {
       new Set(),
     );
     const groups = groupByNamespace(specs);
+
     expect([...groups.keys()]).toStrictEqual(["b", "a"]);
     expect(groups.get("b")?.map((spec) => spec.command)).toStrictEqual(["one", "three"]);
   });

@@ -130,6 +130,13 @@ const config = {
       },
     },
     {
+      files: ["src/core/build-tool-spec.test.ts"],
+      rules: {
+        // The cases cover one function's schema shapes; splitting them would scatter the suite.
+        "max-lines": "off",
+      },
+    },
+    {
       files: ["test/*.integration.test.ts"],
       rules: {
         // Integration suites keep their scenarios in one file; fta-check does not measure test files.
