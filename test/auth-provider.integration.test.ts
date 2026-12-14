@@ -219,6 +219,15 @@ describe("the OAuth provider during login", () => {
     expect(entry?.tokens?.refresh_token).toBe("rt-1");
   });
 
+  it("asks for a refresh token without forcing the consent page again", async () => {
+    const redirects: URL[] = [];
+    await runAuth(loginProvider(redirects));
+
+    expect(
+      redirects.map((url) => [url.searchParams.get("scope"), url.searchParams.get("prompt")]),
+    ).toStrictEqual([["openid profile email offline_access", null]]);
+  });
+
   it("stores a session that refreshes without registering", async () => {
     server.acceptAuthorizationCode("code-1");
     const provider = loginProvider([]);

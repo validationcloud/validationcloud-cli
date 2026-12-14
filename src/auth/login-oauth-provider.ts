@@ -20,6 +20,8 @@ export type LoginOAuthProviderOptions = {
 
 // Holds a login in memory and writes the store once, so an unfinished login leaves the earlier session usable.
 export class LoginOAuthProvider implements OAuthClientProvider {
+  // Auth0 grants offline_access without prompt=consent and still asks for consent while the user has granted none.
+  readonly skipOfflineAccessConsentPrompt = true;
   readonly #options: LoginOAuthProviderOptions;
   #codeVerifier: string | undefined;
   #discoveryState: OAuthDiscoveryState | undefined;
