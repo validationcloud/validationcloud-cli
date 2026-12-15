@@ -12,7 +12,7 @@ permissions: {}
 jobs:
   checks:
     name: Checks
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
       contents: read
@@ -57,7 +57,7 @@ jobs:
   # engines.node starts at 22.12.0; this job keeps that claim true. The other gates run once, on the default version (fta-check itself needs Node 24.15 or newer).
   node-minimum:
     name: Node 22.12.0 build and test
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
       contents: read
@@ -88,7 +88,7 @@ jobs:
   # The installer ships valcloud.mjs on the Node.js version pinned in scripts/node-runtime.json, so the CLI suite also runs against that bundle on that runtime. That version retries a proxy that closes CONNECT forever (nodejs/undici#3897), which the proxy tests cover.
   bundle:
     name: Bundle tests on the pinned Node.js
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
       contents: read
@@ -125,7 +125,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, ubuntu-24.04-arm, macos-latest, macos-15-intel]
+        os: [ubuntu-24.04, ubuntu-24.04-arm, macos-latest, macos-15-intel]
     permissions:
       contents: read
     steps:
