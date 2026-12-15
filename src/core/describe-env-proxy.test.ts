@@ -94,6 +94,7 @@ describe("describeEnvProxy: NO_PROXY", () => {
       runtime({ HTTPS_PROXY: proxy, NO_PROXY: noProxy }),
       gateway,
     );
+
     expect(proxyApplies === undefined).toBe(exempt);
   });
 
@@ -107,6 +108,7 @@ describe("describeEnvProxy: NO_PROXY", () => {
 
   it("matches the port of a gateway that names it", () => {
     const env = { HTTP_PROXY: proxy, NO_PROXY: "localhost:9000" };
+
     expect(describeEnvProxy(runtime(env), "http://localhost:9000/mcp")).toBeUndefined();
     expect(describeEnvProxy(runtime(env), "http://localhost:9001/mcp")).toMatchObject({
       variable: "HTTP_PROXY",
@@ -157,6 +159,7 @@ describe("describeEnvProxy: is the proxy variable read at all", () => {
     ],
   ])("%s: %s", (_name, env, execArgv, reads) => {
     const found = describeEnvProxy({ env: { ...env, HTTPS_PROXY: proxy }, execArgv }, gateway);
+
     expect(found !== undefined).toBe(reads);
   });
 });

@@ -23,7 +23,7 @@ pnpm run lint:shell               # shellcheck on the installer and its tests
 
 `pnpm run build:release` writes `release/valcloud.mjs`, `release/install.sh` and `release/SHA256SUMS`. The first run of the installer tests downloads the pinned Node.js tarballs (about 55 MB each) into a cache under `$TMPDIR`; set `VALCLOUD_TEST_NODE_CACHE` to keep them elsewhere. The tests only ever use isolated `HOME` directories and never contact Validation Cloud.
 
-`VC_MCP_URL` points `valcloud` at a different MCP gateway for one run. It must be https, or http on localhost.
+`VC_MCP_URL` points `valcloud` at a different MCP gateway for one run. It must be https, or http on localhost. `valcloud auth login` works there only when the gateway's authorization server has imported the client document `https://mcp.validationcloud.io/oauth/cli/client.json`.
 
 `VC_REQUEST_TIMEOUT_MS` replaces the request limits (60 s to load the tool list or sign in, 330 s for a tool call, 20 s per step of a token refresh) with one value; the integration tests shorten it to exercise a proxy that closes the connection or never answers.
 

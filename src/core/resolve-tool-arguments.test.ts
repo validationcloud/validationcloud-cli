@@ -45,6 +45,7 @@ describe("resolveToolArguments", () => {
 
   it("merges --input with flags and lets flags override", () => {
     const spec = makeSpec([prop("a", "string"), prop("b", "integer")]);
+
     expect(
       resolveToolArguments(spec, {
         inputJson: '{"a":"from-input","b":1}',
@@ -113,6 +114,7 @@ describe("resolveToolArguments", () => {
       prop("a", "string", { required: true }),
       prop("odd_key", "string", { required: true, flag: undefined }),
     ]);
+
     expect(resolveToolArguments(spec, none)).toStrictEqual({
       ok: false,
       error: "missing required argument --a; missing required argument 'odd_key'",
@@ -121,6 +123,7 @@ describe("resolveToolArguments", () => {
 
   it("rejects unknown keys when additional properties are forbidden", () => {
     const spec = makeSpec([prop("a", "string")], { allowsAdditionalProperties: false });
+
     expect(
       resolveToolArguments(spec, { ...none, inputJson: '{"a":"x","zzz":1,"yyy":2}' }),
     ).toStrictEqual({ ok: false, error: "unknown argument 'zzz'; unknown argument 'yyy'" });
@@ -169,6 +172,7 @@ describe("resolveToolArguments", () => {
 
   it("treats an explicit null as present for a required property", () => {
     const spec = makeSpec([prop("a", "string", { required: true, nullable: true })]);
+
     expect(resolveToolArguments(spec, { ...none, inputJson: '{"a":null}' })).toStrictEqual({
       ok: true,
       value: { a: null },
@@ -179,6 +183,7 @@ describe("resolveToolArguments", () => {
     const spec = makeSpec([prop("a", "integer"), prop("b", "string", { required: true })], {
       allowsAdditionalProperties: false,
     });
+
     expect(resolveToolArguments(spec, { ...none, inputJson: '{"a":"x","c":1}' })).toStrictEqual({
       ok: false,
       error: "unknown argument 'c'; --a must be an integer; missing required argument --b",

@@ -28,6 +28,7 @@ describe("buildToolSpec", () => {
         description: "  Ask Mavrik a question. Returns an answer.\nMore detail.  ",
       }),
     );
+
     expect(spec).toMatchObject({
       toolName: "mavrik.answerQuestion",
       namespace: "mavrik",
@@ -63,6 +64,7 @@ describe("buildToolSpec", () => {
         },
       }),
     );
+
     expect(spec?.properties.map(({ key, kind }) => [key, kind])).toStrictEqual([
       ["name", "string"],
       ["limit", "integer"],
@@ -81,11 +83,13 @@ describe("buildToolSpec", () => {
 
   it("keeps string and numeric enum choices and drops other values", () => {
     const spec = buildToolSpec(tool({ properties: { mode: { enum: ["a", 2, null, true] } } }));
+
     expect(spec?.properties[0]).toMatchObject({ kind: "enum", choices: ["a", 2] });
   });
 
   it("falls back to the base type when an enum has no string or numeric choices", () => {
     const spec = buildToolSpec(tool({ properties: { flag: { type: "boolean", enum: [null] } } }));
+
     expect(spec?.properties[0]).toMatchObject({ kind: "boolean", choices: undefined });
   });
 
@@ -93,6 +97,7 @@ describe("buildToolSpec", () => {
     const spec = buildToolSpec(
       tool({ properties: { endpoint_id: { type: "string" }, includeStats: { type: "boolean" } } }),
     );
+
     expect(spec?.properties.map(({ flag }) => flag)).toStrictEqual([
       "endpoint-id",
       "include-stats",
@@ -116,6 +121,7 @@ describe("buildToolSpec", () => {
         },
       }),
     );
+
     expect(spec?.properties.map(({ flag }) => flag)).toStrictEqual([
       undefined,
       undefined,
@@ -145,6 +151,7 @@ describe("buildToolSpec", () => {
     const spec = buildToolSpec(
       tool({ properties: { endpoint_id: { type: "string" }, endpointId: { type: "string" } } }),
     );
+
     expect(spec?.properties.map(({ flag }) => flag)).toStrictEqual(["endpoint-id", undefined]);
   });
 
@@ -158,12 +165,14 @@ describe("buildToolSpec", () => {
         },
       }),
     );
+
     expect(spec?.properties.map(({ flag }) => flag)).toStrictEqual([undefined, undefined, "cache"]);
     expect(spec?.inputOnlyProperties).toStrictEqual(["no_cache", "noWait"]);
   });
 
   it("leaves a key that kebab-cases to nothing without a flag", () => {
     const spec = buildToolSpec(tool({ properties: { $$: { type: "string" } } }));
+
     expect(spec?.properties[0]?.flag).toBeUndefined();
   });
 
@@ -176,6 +185,7 @@ describe("buildToolSpec", () => {
         },
       }),
     );
+
     expect(spec?.properties.map(({ key, required }) => [key, required])).toStrictEqual([
       ["endpoint_id", true],
       ["limit", false],
@@ -191,6 +201,7 @@ describe("buildToolSpec", () => {
         required: ["x", "y"],
       },
     });
+
     expect(spec?.positional).toBeUndefined();
   });
 
@@ -199,6 +210,7 @@ describe("buildToolSpec", () => {
       name: "a.b",
       inputSchema: { properties: { input: { type: "string" } }, required: ["input"] },
     });
+
     expect(spec?.positional).toBeUndefined();
   });
 
@@ -215,6 +227,7 @@ describe("buildToolSpec", () => {
         },
       }),
     );
+
     expect(spec?.properties.map(({ key, nullable }) => [key, nullable])).toStrictEqual([
       ["a", true],
       ["b", true],
@@ -238,6 +251,7 @@ describe("buildToolSpec", () => {
         },
       }),
     );
+
     expect(spec?.properties.map(({ key, jsonShape }) => [key, jsonShape])).toStrictEqual([
       ["o", "object"],
       ["a", "array"],
@@ -252,6 +266,7 @@ describe("buildToolSpec", () => {
     const spec = buildToolSpec(
       tool({ properties: { json: { type: "string" }, endpoint_id: { type: "string" } } }),
     );
+
     expect(spec?.inputOnlyProperties).toStrictEqual(["json"]);
   });
 
@@ -283,6 +298,7 @@ describe("buildToolSpec", () => {
     ["readOnlyHint false", { readOnlyHint: false }, { readOnly: false, destructive: true }],
   ])("annotation semantics: %s", (_label, annotations, expected) => {
     const spec = buildToolSpec({ name: "a.b", inputSchema: {}, annotations });
+
     expect({ readOnly: spec?.readOnly, destructive: spec?.destructive }).toStrictEqual(expected);
   });
 });

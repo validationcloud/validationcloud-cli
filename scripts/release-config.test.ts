@@ -12,7 +12,7 @@ const plugins = config.plugins as PluginSpec[];
 
 function optionsOf(name: string): Record<string, unknown> {
   const spec = plugins.find((plugin) => Array.isArray(plugin) && plugin[0] === name);
-  if (!Array.isArray(spec)) throw new Error(`${name} is not configured`);
+  if (!Array.isArray(spec)) throw new TypeError(`${name} is not configured`);
   return spec[1];
 }
 

@@ -27,7 +27,7 @@ Examples:
 
 Environment variables:
   VC_TOKEN    Bearer token to use instead of stored credentials; never refreshed
-  VC_MCP_URL  Point valcloud at a different MCP gateway (development, self-hosted)
+  VC_MCP_URL  Point valcloud at a different MCP gateway; 'auth login' needs its authorization server to know valcloud's client ID
   VC_REQUEST_TIMEOUT_MS
               Milliseconds to wait for each gateway request (default 60000, 330000 for a tool call)
   HTTPS_PROXY, NO_PROXY

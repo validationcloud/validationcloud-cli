@@ -150,6 +150,7 @@ describe("concurrent valcloud processes sharing credentials.json", () => {
     await writeKeysConcurrently("c");
 
     const stored: unknown = JSON.parse(await readFile(credentialsPath, "utf8"));
+
     expect(Object.keys(stored as object)).toHaveLength(90);
     await expect(readdir(directory)).resolves.toStrictEqual(["credentials.json"]);
   });

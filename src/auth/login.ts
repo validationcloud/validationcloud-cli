@@ -1,8 +1,8 @@
 import { UnauthorizedError } from "@modelcontextprotocol/client";
 import type { CredentialStore } from "./credential-store.ts";
-import { LOOPBACK_PORT, startLoopbackListener } from "./loopback-listener.ts";
+import { LoginOAuthProvider } from "./login-oauth-provider.ts";
+import { startLoopbackListener } from "./loopback-listener.ts";
 import { openBrowser } from "./open-browser.ts";
-import { VcOAuthProvider } from "./vc-oauth-provider.ts";
 import { createMcpConnection } from "#mcp/connect-mcp-client";
 import { parseBrowserUrl } from "#core/parse-browser-url";
 import type { ResolvedGateway } from "#core/resolve-gateway";
@@ -19,10 +19,12 @@ export type LoginOptions = {
 
 export async function runLogin(options: LoginOptions): Promise<void> {
   const { gateway, store, tell } = options;
-  const provider = new VcOAuthProvider({
+  const listener = await startLoopbackListener({ timeoutMs: LOGIN_TIMEOUT_MS });
+  const provider = new LoginOAuthProvider({
     store,
     key: gateway.url,
-    ignoreStoredTokens: true,
+    redirectUrl: listener.redirectUrl,
+    state: listener.state,
     onRedirect: async (authorizationUrl) => {
       const parsed = parseBrowserUrl(authorizationUrl.href);
       if (!parsed.ok) throw new Error(parsed.error);
@@ -32,11 +34,6 @@ export async function runLogin(options: LoginOptions): Promise<void> {
         tell("Could not open a browser; open the URL above yourself.\n");
       }
     },
-  });
-  const listener = await startLoopbackListener({
-    timeoutMs: LOGIN_TIMEOUT_MS,
-    expectedState: provider.state(),
-    port: LOOPBACK_PORT,
   });
   try {
     const { client, transport } = createMcpConnection(gateway.url, {
