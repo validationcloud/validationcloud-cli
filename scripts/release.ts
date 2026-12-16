@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import packageJson from "../package.json" with { type: "json" };
-import { GithubReleases, newestTag, removalOfUnpublished } from "./release-tags.ts";
+import { GithubReleases, newestVersionTag, removalOfUnpublished } from "./release-tags.ts";
 
 const USAGE = `usage: pnpm run release [--dry-run]
 
@@ -90,7 +90,7 @@ function awaitPassingCi(commit: string, clone: string): void {
 
 // Asks GitHub and not the clone, where a tag whose push failed would still show.
 function newestTagOnGitHub(clone: string): string | undefined {
-  return newestTag(
+  return newestVersionTag(
     read("git", ["ls-remote", "--tags", "--refs", "--sort=-v:refname", "origin", "v*"], clone),
   );
 }
