@@ -1,0 +1,59 @@
+name: Probe runners (temporary, NSW-847)
+
+on:
+  pull_request:
+
+permissions: {}
+
+jobs:
+  small:
+    name: small passes the allow list
+    runs-on: small
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Tools
+        run: |
+          uname -m
+          git --version
+          jq --version
+          curl --version | head -1
+      - name: Authenticated git push dry run, as semantic-release does
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: git push --dry-run --no-verify "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "HEAD:refs/heads/${GITHUB_HEAD_REF}"
+      - name: Authenticated GitHub API call
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          curl -fsS -H "Authorization: Bearer ${GITHUB_TOKEN}" "https://api.github.com/repos/${GITHUB_REPOSITORY}/releases/latest" | jq -r .tag_name
+      - uses: ./.github/actions/install-workspace
+        with:
+          node-version: 24.22.0
+      - run: node --version && pnpm --version
+
+  hosted:
+    name: ubuntu-latest gets an npm OIDC token
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Request the OIDC token npm asks for, and print only its claims
+        run: |
+          token=$(curl -fsS -H "Authorization: Bearer ${ACTIONS_ID_TOKEN_REQUEST_TOKEN}" "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=npm:registry.npmjs.org" | jq -r .value)
+          printf '%s' "$token" | cut -d. -f2 | tr '_-' '/+' | base64 -d 2>/dev/null | jq '{aud, repository, workflow_ref, runner_environment}' || true
+      - name: The same API call is refused here, as a control
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          curl -sS -o /dev/null -w '%{http_code}\n' -H "Authorization: Bearer ${GITHUB_TOKEN}" "https://api.github.com/repos/${GITHUB_REPOSITORY}/releases/latest"
