@@ -10,7 +10,7 @@ const USAGE = `usage: pnpm run release [--dry-run]
 
 Releases the head of main from a fresh clone: waits for its CI run to pass, then
 tags it and publishes the GitHub release. The published release starts the
-Release workflow, which publishes the same version to npm.
+Release workflow, which publishes the same version to npm once approved.
 
 Needs the VPN, git, pnpm and a gh login that may push to the repository. To release under
 another account than gh's active one, set GH_TOKEN to a classic or OAuth token,
@@ -161,7 +161,7 @@ async function main(): Promise<void> {
     requirePublished(tag, clone);
     if (tag !== undefined && tag !== tagBefore) {
       console.error(
-        `${tag} is on GitHub. The Release workflow now smoke-tests the installer and publishes to npm:`,
+        `${tag} is on GitHub. The Release workflow now smoke-tests the installer, then waits for approval to publish to npm:`,
         `${repository}/actions/workflows/release.yml`,
       );
     } else if (failure === undefined && !values["dry-run"]) {

@@ -74,6 +74,8 @@ jobs:
   publish-npm:
     name: Publish to npm
     needs: [smoke-install]
+    # Whoever can write to the repository can publish a GitHub release from any commit. The environment's reviewers approve each publish, and npm's trusted publisher names the environment, so a workflow without this line cannot publish.
+    environment: npm
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
