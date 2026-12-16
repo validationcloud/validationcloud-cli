@@ -47,6 +47,10 @@ describe("release config", () => {
     ]);
   });
 
+  it("leaves npm publishing to the publish-npm job in release.yml", () => {
+    expect(optionsOf("@semantic-release/npm")).toStrictEqual({ npmPublish: false });
+  });
+
   it("uploads exactly the files build-release.ts checks for", () => {
     expect(optionsOf("@semantic-release/github").assets).toStrictEqual(
       RELEASE_ASSETS.map((asset) => ({ path: `release/${asset}` })),

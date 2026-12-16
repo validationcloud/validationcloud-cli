@@ -42,7 +42,7 @@ semantic-release's default preset does not recognize the `!` shorthand (`feat!:`
 
 The installer ships its own copy of Node.js and every dependency of the CLI, so npm's caret ranges no longer deliver their fixes to installer users. A Node.js bump and a production dependency update must therefore release: title them `fix(runtime): …` and `fix(deps): …`. A `chore(deps):` title releases nothing, so customers would never get the fix.
 
-The workflow tags the commit before it publishes, so if `npm publish` fails, delete the new tag and its GitHub release before re-running it.
+The `release` job runs on the organization's `small` runners, because the organization's GitHub IP allow list refuses GitHub-hosted runners. It tags the commit and creates the GitHub release. The `publish-npm` job then publishes to npm from a GitHub-hosted runner, because npm trusted publishing does not support self-hosted runners. If `npm publish` fails, re-run the failed `publish-npm` job: it builds the same commit again, and the tag and GitHub release stay as they are.
 
 ### What a release contains
 
@@ -52,9 +52,9 @@ The release job runs `scripts/build-release.ts` between the npm step and the Git
 - `install.sh`, rendered from `scripts/install.sh.in` with this release's version, the bundle URL and SHA-256, and the pinned Node.js hashes from `scripts/node-runtime.json`.
 - `SHA256SUMS`, for people who want to check by hand.
 
-The build fails unless all three exist, because `@semantic-release/github` publishes a release without an asset it cannot read. After the release, the `smoke-install` job installs in a clean Debian container twice and compares `valcloud --version` with the released version each time: from the pinned `releases/download/v<version>/install.sh`, and from `releases/latest/download/install.sh`, which is what the one-liner behind `validationcloud.io/install.sh` fetches. The second step waits (up to about 10 minutes, with backoff) for `latest` to serve the new version before it installs. A red job means customers cannot install: npm already has the version, and semantic-release will not retry a tag that exists, so fix it by hand. The repository cannot page anyone itself; enable failure notifications for the `Release` workflow so that someone is told.
+The build fails unless all three exist, because `@semantic-release/github` publishes a release without an asset it cannot read. After the release, the `smoke-install` job installs in a clean Debian container twice and compares `valcloud --version` with the released version each time: from the pinned `releases/download/v<version>/install.sh`, and from `releases/latest/download/install.sh`, which is what the one-liner behind `validationcloud.io/install.sh` fetches. The second step waits (up to about 10 minutes, with backoff) for `latest` to serve the new version before it installs. A red job means customers cannot install, and semantic-release will not retry a tag that exists, so fix it by hand. The repository cannot page anyone itself; enable failure notifications for the `Release` workflow so that someone is told.
 
-The release job runs on the pinned Node.js version, so the bundle smoke test in `build-release.ts` uses the runtime customers get, and it sets `pnpm_config_verify_deps_before_run=false` for semantic-release: when `@semantic-release/npm` rewrites the version in `package.json`, pnpm 11 would otherwise re-run the install, with lifecycle scripts, before the next `pnpm run`.
+The release job runs on the pinned Node.js version, so the bundle smoke test in `build-release.ts` uses the runtime customers get. Both jobs set `pnpm_config_verify_deps_before_run=false`: after the version in `package.json` changes, pnpm 11 would otherwise re-run the install, with lifecycle scripts, before the next `pnpm run`.
 
 ### Bumping Node.js
 

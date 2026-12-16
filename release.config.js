@@ -3,7 +3,8 @@ const config = {
   plugins: [
     "@semantic-release/commit-analyzer",
     "@semantic-release/release-notes-generator",
-    "@semantic-release/npm",
+    // The npm plugin only writes the version into package.json: release.yml publishes to npm in a job of its own, on a GitHub-hosted runner, because trusted publishing does not support self-hosted runners.
+    ["@semantic-release/npm", { npmPublish: false }],
     [
       "@semantic-release/exec",
       {

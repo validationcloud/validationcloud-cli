@@ -24,9 +24,8 @@ jobs:
   release:
     name: Release
     needs: [ci]
-    # semantic-release verifies npm auth on every run, even with nothing to release, so the job waits until the npm trusted publisher is linked.
-    if: vars.NPM_TRUSTED_PUBLISHING == 'true'
-    runs-on: ubuntu-latest
+    # The org's GitHub IP allow list admits its own runners but not GitHub-hosted ones, and this job pushes the tag and creates the GitHub Release.
+    runs-on: small
     timeout-minutes: 15
     outputs:
       # Empty when semantic-release found nothing to release.
@@ -35,7 +34,6 @@ jobs:
       contents: write # create the tag and the GitHub Release
       issues: write # comment on released issues
       pull-requests: write # comment on released pull requests
-      id-token: write # npm trusted publishing (OIDC) and provenance
     steps:
       - name: Check out the pushed commit
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -44,13 +42,6 @@ jobs:
           fetch-depth: 0
           # semantic-release pushes the tag to a URL built from GITHUB_TOKEN, so no credentials stay in .git/config.
           persist-credentials: false
-
-      # npm attaches provenance only for public repositories and otherwise publishes without it, silently.
-      - name: Require a public repository
-        if: github.event.repository.private
-        run: |
-          echo "::error::The repository is private, so npm would publish without provenance."
-          exit 1
 
       # The release job runs on the Node.js version the installer ships, so the bundle smoke test in build-release.ts exercises the same runtime customers get.
       - name: Read the pinned Node.js version
@@ -66,7 +57,7 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile --ignore-scripts
 
-      # The npm publish step runs the `prepack` script, which rebuilds dist from this checkout. The exec plugin (release.config.js) builds the installer assets and, after the release, writes the version to this step's outputs.
+      # The exec plugin (release.config.js) builds the installer assets and, after the release, writes the version to this step's outputs.
       - name: Release
         id: release
         env:
@@ -74,6 +65,56 @@ jobs:
           # pnpm 11 re-runs the install, with lifecycle scripts, before a `pnpm run` when it finds the installed dependencies out of date with the manifest (seen after a plain version edit in package.json in one run, not in another). That would undo --ignore-scripts above, so the check is off for the release.
           pnpm_config_verify_deps_before_run: "false"
         run: pnpm exec semantic-release
+
+  # Trusted publishing does not support self-hosted runners, so this job runs on a GitHub-hosted one. It needs nothing the allow list guards: the repository is public, and the OIDC token comes from GitHub Actions.
+  publish-npm:
+    name: Publish to npm
+    needs: [release]
+    if: ${{ needs.release.outputs.version != '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write # npm trusted publishing (OIDC) and provenance
+    env:
+      VERSION: ${{ needs.release.outputs.version }}
+    steps:
+      # The release job tagged this commit, so the package is built from the released source.
+      - name: Check out the pushed commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # npm attaches provenance only for public repositories and otherwise publishes without it, silently.
+      - name: Require a public repository
+        if: github.event.repository.private
+        run: |
+          echo "::error::The repository is private, so npm would publish without provenance."
+          exit 1
+
+      # The npm bundled with the pinned Node.js is new enough for trusted publishing (11.5.1 or newer).
+      - name: Read the pinned Node.js version
+        id: pinned
+        run: echo "version=$(jq -r .version scripts/node-runtime.json)" >> "$GITHUB_OUTPUT"
+
+      - name: Set up the toolchain
+        uses: ./.github/actions/install-workspace
+        with:
+          node-version: ${{ steps.pinned.outputs.version }}
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile --ignore-scripts
+
+      # semantic-release never commits the version, so the tagged package.json still holds the placeholder.
+      - name: Set the released version
+        run: npm pkg set "version=$VERSION"
+
+      # `npm publish` runs the `prepack` script, which rebuilds dist from this checkout.
+      - name: Publish
+        env:
+          # Same reason as in the release job: prepack runs `pnpm run` after the version edit.
+          pnpm_config_verify_deps_before_run: "false"
+        run: npm publish
 
   # @semantic-release/github publishes a release even when an asset is missing, and npm has the version by then. This job installs from the published release in a clean container; a red job here means customers cannot install. The pinned URL names exactly this release. releases/latest is what the one-liner behind validationcloud.io/install.sh uses, but GitHub can take a while to move it, so that step waits for it to serve this version before it installs.
   smoke-install:
