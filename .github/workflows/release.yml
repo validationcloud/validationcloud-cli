@@ -17,58 +17,6 @@ env:
   TAG: ${{ github.event.release.tag_name }}
 
 jobs:
-  publish-npm:
-    name: Publish to npm
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    permissions:
-      contents: read
-      id-token: write # npm trusted publishing (OIDC) and provenance
-    env:
-      # The version edit below would make pnpm 11 re-run the install, with lifecycle scripts, before the next `pnpm run`. That would undo --ignore-scripts, so the check is off.
-      pnpm_config_verify_deps_before_run: "false"
-    steps:
-      - name: Check out the released tag
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      # npm attaches provenance only for public repositories.
-      - name: Require a public repository
-        if: github.event.repository.private
-        run: |
-          echo "::error::The repository is private, so npm cannot attach provenance."
-          exit 1
-
-      # The build runs on the Node.js version the installer ships, so the bundle smoke test in build-release.ts exercises the runtime customers get. Its npm is new enough for trusted publishing (11.5.1 or newer).
-      - name: Read the pinned Node.js version
-        id: pinned
-        run: echo "version=$(jq -r .version scripts/node-runtime.json)" >> "$GITHUB_OUTPUT"
-
-      - name: Set up the toolchain
-        uses: ./.github/actions/install-workspace
-        with:
-          node-version: ${{ steps.pinned.outputs.version }}
-
-      # --ignore-scripts keeps dependency lifecycle scripts, and our own `prepare` hook installer, from running here.
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile --ignore-scripts
-
-      # semantic-release never commits the version, so the tagged package.json still holds the placeholder.
-      - name: Set the released version
-        run: npm pkg set "version=${TAG#v}"
-
-      - name: Build the release assets from the tag
-        run: node scripts/build-release.ts
-
-      # The published assets came from the maintainer's machine. npm gets the version only if they are what the tagged commit builds.
-      - name: Compare them with the published assets
-        run: node scripts/verify-published-assets.ts
-
-      # `npm publish` runs the `prepack` script, which rebuilds dist. Under trusted publishing npm adds provenance by itself but publishes without it when signing fails; the flag makes that an error.
-      - name: Publish
-        run: npm publish --provenance
-
   # @semantic-release/github publishes a release even when an asset is missing. This job installs from the published release in a clean container; a red job here means customers cannot install. The pinned URL names exactly this release. releases/latest is what the one-liner behind validationcloud.io/install.sh uses, but GitHub can take a while to move it, so that step waits for it to serve this version before it installs.
   smoke-install:
     name: Smoke-test the installer
@@ -121,3 +69,57 @@ jobs:
               exit 1
             fi
           '
+
+  # npm never takes a version back, while a GitHub release can still be withdrawn. So the publish comes last, after the installer has been seen to work.
+  publish-npm:
+    name: Publish to npm
+    needs: [smoke-install]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write # npm trusted publishing (OIDC) and provenance
+    env:
+      # The version edit below would make pnpm 11 re-run the install, with lifecycle scripts, before the next `pnpm run`. That would undo --ignore-scripts, so the check is off.
+      pnpm_config_verify_deps_before_run: "false"
+    steps:
+      - name: Check out the released tag
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # npm attaches provenance only for public repositories.
+      - name: Require a public repository
+        if: github.event.repository.private
+        run: |
+          echo "::error::The repository is private, so npm cannot attach provenance."
+          exit 1
+
+      # The build runs on the Node.js version the installer ships, so the bundle smoke test in build-release.ts exercises the runtime customers get. Its npm is new enough for trusted publishing (11.5.1 or newer).
+      - name: Read the pinned Node.js version
+        id: pinned
+        run: echo "version=$(jq -r .version scripts/node-runtime.json)" >> "$GITHUB_OUTPUT"
+
+      - name: Set up the toolchain
+        uses: ./.github/actions/install-workspace
+        with:
+          node-version: ${{ steps.pinned.outputs.version }}
+
+      # --ignore-scripts keeps dependency lifecycle scripts, and our own `prepare` hook installer, from running here.
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile --ignore-scripts
+
+      # semantic-release never commits the version, so the tagged package.json still holds the placeholder.
+      - name: Set the released version
+        run: npm pkg set "version=${TAG#v}"
+
+      - name: Build the release assets from the tag
+        run: node scripts/build-release.ts
+
+      # The published assets came from the maintainer's machine. npm gets the version only if they are what the tagged commit builds.
+      - name: Compare them with the published assets
+        run: node scripts/verify-published-assets.ts
+
+      # `npm publish` runs the `prepack` script, which rebuilds dist. Under trusted publishing npm adds provenance by itself but publishes without it when signing fails; the flag makes that an error.
+      - name: Publish
+        run: npm publish --provenance

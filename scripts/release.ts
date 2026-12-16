@@ -3,6 +3,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
+import * as z from "zod";
 import packageJson from "../package.json" with { type: "json" };
 
 const USAGE = `usage: pnpm run release [--dry-run]
@@ -11,8 +12,9 @@ Releases the head of main from a fresh clone: waits for its CI run to pass, then
 tags it and publishes the GitHub release. The published release starts the
 Release workflow, which publishes the same version to npm.
 
-Needs git, pnpm and a gh login that may push to the repository. Set GH_TOKEN to
-release under another account than gh's active one.
+Needs git, pnpm and a gh login that may push to the repository. To release under
+another account than gh's active one, set GH_TOKEN to a classic or OAuth token,
+such as GH_TOKEN=$(gh auth token --user <login>).
 
   --dry-run  print the version and notes of the next release; change nothing`;
 
@@ -71,7 +73,9 @@ function awaitPassingCi(clone: string): void {
     clone,
   );
   if (runId === "") {
-    throw new Error(`CI has not started for ${commit}, the head of main; try again in a moment`);
+    throw new Error(
+      `CI has no run yet for ${commit}, the head of main; one starts moments after a merge`,
+    );
   }
   try {
     run("gh", ["run", "watch", runId, "--exit-status"], clone);
@@ -80,6 +84,24 @@ function awaitPassingCi(clone: string): void {
       cause: error,
     });
   }
+}
+
+const GithubReleases = z.array(z.object({ tagName: z.string(), isDraft: z.boolean() }));
+
+// semantic-release pushes the tag before it publishes the GitHub release, and a later run that finds the tag in place releases nothing and exits 0. Without this check that run would look like a success.
+function requirePublished(tag: string, clone: string): void {
+  const releases = GithubReleases.parse(
+    JSON.parse(read("gh", ["release", "list", "--json", "tagName,isDraft"], clone)),
+  );
+  const release = releases.find(({ tagName }) => tagName === tag);
+  if (release?.isDraft === false) return;
+  const remedy =
+    release === undefined
+      ? `git push origin :refs/tags/${tag}`
+      : `gh release delete ${tag} --cleanup-tag --yes`;
+  throw new Error(
+    `${tag} is tagged on GitHub but its release was never published. Remove it with \`${remedy}\`, then run this again.`,
+  );
 }
 
 function tagAtHead(clone: string): string {
@@ -108,30 +130,42 @@ async function main(): Promise<void> {
     run("pnpm", ["install", "--frozen-lockfile", "--ignore-scripts"], clone);
 
     const tagBefore = tagAtHead(clone);
-    run(
-      "pnpm",
-      [
-        "exec",
-        "semantic-release",
-        // Outside a CI service semantic-release otherwise only ever does a dry run.
-        "--no-ci",
-        ...(values["dry-run"] ? ["--dry-run"] : []),
-      ],
-      clone,
-      {
-        ...process.env,
-        GH_TOKEN: token,
-        // The release writes the version into package.json, after which pnpm 11 would re-run the install, with lifecycle scripts, before the next `pnpm run`.
-        pnpm_config_verify_deps_before_run: "false",
-      },
-    );
+    let failure: Error | undefined;
+    try {
+      run(
+        "pnpm",
+        [
+          "exec",
+          "semantic-release",
+          // Outside a CI service semantic-release otherwise only ever does a dry run.
+          "--no-ci",
+          ...(values["dry-run"] ? ["--dry-run"] : []),
+        ],
+        clone,
+        {
+          ...process.env,
+          GH_TOKEN: token,
+          // The release writes the version into package.json, after which pnpm 11 would re-run the install, with lifecycle scripts, before the next `pnpm run`.
+          pnpm_config_verify_deps_before_run: "false",
+        },
+      );
+    } catch (error) {
+      // semantic-release ends its error output without a newline.
+      console.error();
+      failure = new Error("semantic-release failed; its output above says why", { cause: error });
+    }
+
     const tag = tagAtHead(clone);
+    if (tag !== "") requirePublished(tag, clone);
     if (tag !== tagBefore) {
       console.error(
-        `${tag} is on GitHub. The Release workflow now publishes it to npm and smoke-tests the installer:`,
+        `${tag} is on GitHub. The Release workflow now smoke-tests the installer and publishes to npm:`,
         `${repository}/actions/workflows/release.yml`,
       );
+    } else if (failure === undefined && !values["dry-run"]) {
+      console.error("Nothing was released; semantic-release says why above.");
     }
+    if (failure !== undefined) throw failure;
   } finally {
     await rm(clone, { recursive: true, force: true });
   }
