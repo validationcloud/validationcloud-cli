@@ -42,6 +42,9 @@ function cloneMain(directory: string): void {
       // semantic-release runs a bare `git tag <name> <commit>`, which fails for want of a message where the maintainer's own git config signs tags.
       "--config",
       "tag.gpgSign=false",
+      // The installer is built from this checkout, and bash rejects one with CRLF line endings.
+      "--config",
+      "core.autocrlf=false",
       repository,
       ".",
     ],
@@ -97,7 +100,7 @@ function requirePublished(tag: string | undefined, clone: string): void {
   const releases = GithubReleases.parse(
     JSON.parse(read("gh", ["release", "list", "--json", "tagName,isDraft"], clone)),
   );
-  const removal = removalOfUnpublished(tag, releases);
+  const removal = removalOfUnpublished(tag, releases, repository);
   if (removal !== undefined) {
     throw new Error(
       `${tag} is tagged on GitHub but its release was never published. Remove it with \`${removal}\`, then run this again.`,

@@ -9,9 +9,13 @@ export function newestTag(tagRefsNewestFirst: string): string | undefined {
 }
 
 // semantic-release pushes the tag before it publishes the GitHub release, and counts the next version from the newest tag whether its release went out or not. Left in place, a tag without one makes the next run skip that version.
-export function removalOfUnpublished(tag: string, releases: GithubReleases): string | undefined {
+export function removalOfUnpublished(
+  tag: string,
+  releases: GithubReleases,
+  repository: string,
+): string | undefined {
   const release = releases.find(({ tagName }) => tagName === tag);
-  if (release === undefined) return `git push origin :refs/tags/${tag}`;
-  if (release.isDraft) return `gh release delete ${tag} --cleanup-tag --yes`;
+  if (release === undefined) return `git push ${repository} :refs/tags/${tag}`;
+  if (release.isDraft) return `gh release delete ${tag} --repo ${repository} --cleanup-tag --yes`;
   return undefined;
 }

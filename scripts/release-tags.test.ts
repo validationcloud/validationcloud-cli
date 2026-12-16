@@ -17,19 +17,23 @@ describe("newestTag", () => {
 });
 
 describe("removalOfUnpublished", () => {
+  const repository = "https://github.com/validationcloud/validationcloud-cli";
+
   it("leaves a tag whose release is published", () => {
-    expect(removalOfUnpublished("v0.5.0", [{ tagName: "v0.5.0", isDraft: false }])).toBeUndefined();
+    expect(
+      removalOfUnpublished("v0.5.0", [{ tagName: "v0.5.0", isDraft: false }], repository),
+    ).toBeUndefined();
   });
 
   it("deletes a tag that has no release", () => {
-    expect(removalOfUnpublished("v0.5.0", [{ tagName: "v0.4.0", isDraft: false }])).toBe(
-      "git push origin :refs/tags/v0.5.0",
-    );
+    expect(
+      removalOfUnpublished("v0.5.0", [{ tagName: "v0.4.0", isDraft: false }], repository),
+    ).toBe("git push https://github.com/validationcloud/validationcloud-cli :refs/tags/v0.5.0");
   });
 
   it("deletes a draft release together with its tag", () => {
-    expect(removalOfUnpublished("v0.5.0", [{ tagName: "v0.5.0", isDraft: true }])).toBe(
-      "gh release delete v0.5.0 --cleanup-tag --yes",
+    expect(removalOfUnpublished("v0.5.0", [{ tagName: "v0.5.0", isDraft: true }], repository)).toBe(
+      "gh release delete v0.5.0 --repo https://github.com/validationcloud/validationcloud-cli --cleanup-tag --yes",
     );
   });
 });
