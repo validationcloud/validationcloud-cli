@@ -1,45 +1,35 @@
 import { describe, expect, it } from "vitest";
-import { tagsAtCommit, unpublishedTag } from "./release-tags.ts";
+import { newestTag, removalOfUnpublished } from "./release-tags.ts";
 
-const lsRemoteTags = [
-  "cafeaaaa4492d044be04831b1768a9795a81d714\trefs/tags/v0.4.0",
-  "17835a94ad28146f5832d42e0410880aacd013af\trefs/tags/v0.5.0",
-].join("\n");
+describe("newestTag", () => {
+  it("names the first tag of a newest-first listing", () => {
+    const tagRefs = [
+      "17835a94ad28146f5832d42e0410880aacd013af\trefs/tags/v0.10.0",
+      "cafeaaaa4492d044be04831b1768a9795a81d714\trefs/tags/v0.9.0",
+    ].join("\n");
 
-describe("tagsAtCommit", () => {
-  it("names the tags that point at the commit", () => {
-    expect(tagsAtCommit(lsRemoteTags, "17835a94ad28146f5832d42e0410880aacd013af")).toStrictEqual([
-      "v0.5.0",
-    ]);
+    expect(newestTag(tagRefs)).toBe("v0.10.0");
   });
 
-  it("finds none for a commit without a tag", () => {
-    expect(tagsAtCommit(lsRemoteTags, "0ad480f0000000000000000000000000000000000")).toStrictEqual(
-      [],
-    );
-  });
-
-  it("finds none when the repository has no tags", () => {
-    expect(tagsAtCommit("", "17835a94ad28146f5832d42e0410880aacd013af")).toStrictEqual([]);
+  it("finds none in a repository without tags", () => {
+    expect(newestTag("")).toBeUndefined();
   });
 });
 
-describe("unpublishedTag", () => {
-  it("accepts a tag whose release is published", () => {
-    expect(unpublishedTag(["v0.5.0"], [{ tagName: "v0.5.0", isDraft: false }])).toBeUndefined();
+describe("removalOfUnpublished", () => {
+  it("leaves a tag whose release is published", () => {
+    expect(removalOfUnpublished("v0.5.0", [{ tagName: "v0.5.0", isDraft: false }])).toBeUndefined();
   });
 
-  it("removes a tag without a release by deleting the tag", () => {
-    expect(unpublishedTag(["v0.5.0"], [{ tagName: "v0.4.0", isDraft: false }])).toStrictEqual({
-      tag: "v0.5.0",
-      removal: "git push origin :refs/tags/v0.5.0",
-    });
+  it("deletes a tag that has no release", () => {
+    expect(removalOfUnpublished("v0.5.0", [{ tagName: "v0.4.0", isDraft: false }])).toBe(
+      "git push origin :refs/tags/v0.5.0",
+    );
   });
 
-  it("removes a tag with a draft release by deleting the draft and the tag", () => {
-    expect(unpublishedTag(["v0.5.0"], [{ tagName: "v0.5.0", isDraft: true }])).toStrictEqual({
-      tag: "v0.5.0",
-      removal: "gh release delete v0.5.0 --cleanup-tag --yes",
-    });
+  it("deletes a draft release together with its tag", () => {
+    expect(removalOfUnpublished("v0.5.0", [{ tagName: "v0.5.0", isDraft: true }])).toBe(
+      "gh release delete v0.5.0 --cleanup-tag --yes",
+    );
   });
 });

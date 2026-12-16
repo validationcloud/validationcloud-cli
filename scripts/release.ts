@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import packageJson from "../package.json" with { type: "json" };
-import { GithubReleases, tagsAtCommit, unpublishedTag } from "./release-tags.ts";
+import { GithubReleases, newestTag, removalOfUnpublished } from "./release-tags.ts";
 
 const USAGE = `usage: pnpm run release [--dry-run]
 
@@ -12,7 +12,7 @@ Releases the head of main from a fresh clone: waits for its CI run to pass, then
 tags it and publishes the GitHub release. The published release starts the
 Release workflow, which publishes the same version to npm.
 
-Needs git, pnpm and a gh login that may push to the repository. To release under
+Needs the VPN, git, pnpm and a gh login that may push to the repository. To release under
 another account than gh's active one, set GH_TOKEN to a classic or OAuth token,
 such as GH_TOKEN=$(gh auth token --user <login>).
 
@@ -86,18 +86,21 @@ function awaitPassingCi(commit: string, clone: string): void {
 }
 
 // Asks GitHub and not the clone, where a tag whose push failed would still show.
-function tagsOnGitHub(commit: string, clone: string): string[] {
-  return tagsAtCommit(read("git", ["ls-remote", "--tags", "origin"], clone), commit);
+function newestTagOnGitHub(clone: string): string | undefined {
+  return newestTag(
+    read("git", ["ls-remote", "--tags", "--refs", "--sort=-v:refname", "origin", "v*"], clone),
+  );
 }
 
-function requirePublished(tags: string[], clone: string): void {
+function requirePublished(tag: string | undefined, clone: string): void {
+  if (tag === undefined) return;
   const releases = GithubReleases.parse(
     JSON.parse(read("gh", ["release", "list", "--json", "tagName,isDraft"], clone)),
   );
-  const unpublished = unpublishedTag(tags, releases);
-  if (unpublished !== undefined) {
+  const removal = removalOfUnpublished(tag, releases);
+  if (removal !== undefined) {
     throw new Error(
-      `${unpublished.tag} is tagged on GitHub but its release was never published. Remove it with \`${unpublished.removal}\`, then run this again.`,
+      `${tag} is tagged on GitHub but its release was never published. Remove it with \`${removal}\`, then run this again.`,
     );
   }
 }
@@ -119,12 +122,13 @@ async function main(): Promise<void> {
   try {
     cloneMain(clone);
     const token = read("gh", ["auth", "token"], clone);
+    const tagBefore = newestTagOnGitHub(clone);
+    requirePublished(tagBefore, clone);
     const commit = read("git", ["rev-parse", "HEAD"], clone);
     awaitPassingCi(commit, clone);
     // --ignore-scripts keeps dependency lifecycle scripts from running on the maintainer's machine.
     run("pnpm", ["install", "--frozen-lockfile", "--ignore-scripts"], clone);
 
-    const tagsBefore = tagsOnGitHub(commit, clone);
     let failure: Error | undefined;
     try {
       run(
@@ -150,12 +154,11 @@ async function main(): Promise<void> {
       failure = new Error("semantic-release failed; its output above says why", { cause: error });
     }
 
-    const tags = tagsOnGitHub(commit, clone);
-    requirePublished(tags, clone);
-    const released = tags.filter((tag) => !tagsBefore.includes(tag));
-    if (released.length > 0) {
+    const tag = newestTagOnGitHub(clone);
+    requirePublished(tag, clone);
+    if (tag !== undefined && tag !== tagBefore) {
       console.error(
-        `${released.join(", ")} is on GitHub. The Release workflow now smoke-tests the installer and publishes to npm:`,
+        `${tag} is on GitHub. The Release workflow now smoke-tests the installer and publishes to npm:`,
         `${repository}/actions/workflows/release.yml`,
       );
     } else if (failure === undefined && !values["dry-run"]) {
