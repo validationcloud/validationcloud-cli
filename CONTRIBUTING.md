@@ -29,7 +29,20 @@ pnpm run lint:shell               # shellcheck on the installer and its tests
 
 ## Releasing
 
-Merging into `main` publishes to npm and to GitHub Releases through the `Release` workflow after CI passes. semantic-release picks the version from the squash commit, whose title and body are the pull request's:
+Merging into `main` releases nothing by itself. A maintainer releases the head of `main` with one command:
+
+```sh
+pnpm run release --dry-run        # print the next version and its notes; changes nothing
+pnpm run release
+```
+
+It works from any checkout, whatever state that is in: it clones `main` afresh, waits for that commit's CI run to pass, and then has semantic-release tag the commit and publish the GitHub release with the installer assets. Publishing the GitHub release starts the `Release` workflow, which publishes the same version to npm and smoke-tests the installer. The command ends with a link to that workflow, and the release is done when its run is green.
+
+The command needs the VPN and a `gh` login that may push to this repository. It releases under `gh`'s active account (`gh auth status`), or under `GH_TOKEN` when that is set, and semantic-release comments on the released pull requests under that account.
+
+Two constraints split the release this way. The organization's GitHub IP allow list refuses GitHub-hosted runners, so no workflow can push the tag or create the GitHub release. And npm's trusted publishing accepts the package only from `release.yml` on a GitHub-hosted runner, so the npm publish cannot happen anywhere else. The published GitHub release is the handoff between the two.
+
+semantic-release picks the version from the squash commits since the last release, whose titles and bodies are the pull requests':
 
 | Commit                                                         | Release |
 | -------------------------------------------------------------- | ------- |
@@ -42,19 +55,33 @@ semantic-release's default preset does not recognize the `!` shorthand (`feat!:`
 
 The installer ships its own copy of Node.js and every dependency of the CLI, so npm's caret ranges no longer deliver their fixes to installer users. A Node.js bump and a production dependency update must therefore release: title them `fix(runtime): …` and `fix(deps): …`. A `chore(deps):` title releases nothing, so customers would never get the fix.
 
-The `release` job runs on the organization's `small` runners, because the organization's GitHub IP allow list refuses GitHub-hosted runners. It tags the commit and creates the GitHub release. The `publish-npm` job then publishes to npm from a GitHub-hosted runner, because npm trusted publishing does not support self-hosted runners. If `npm publish` fails, re-run the failed `publish-npm` job: it builds the same commit again, and the tag and GitHub release stay as they are.
-
 ### What a release contains
 
-The release job runs `scripts/build-release.ts` between the npm step and the GitHub step (`release.config.js`; the order matters, because the version npm writes into `package.json` is inlined into the bundle). The GitHub release carries three assets:
+semantic-release runs `scripts/build-release.ts` between the npm step and the GitHub step (`release.config.js`; the order matters, because the version the npm step writes into `package.json` is inlined into the bundle). The GitHub release carries three assets:
 
 - `valcloud.mjs`, an esbuild bundle of `dist/cli.js` with every dependency inlined, ending with the license texts of everything it bundles (generated from esbuild's metafile and each package's `LICENSE` file; the build fails for a bundled package without one).
 - `install.sh`, rendered from `scripts/install.sh.in` with this release's version, the bundle URL and SHA-256, and the pinned Node.js hashes from `scripts/node-runtime.json`.
 - `SHA256SUMS`, for people who want to check by hand.
 
-The build fails unless all three exist, because `@semantic-release/github` publishes a release without an asset it cannot read. After the release, the `smoke-install` job installs in a clean Debian container twice and compares `valcloud --version` with the released version each time: from the pinned `releases/download/v<version>/install.sh`, and from `releases/latest/download/install.sh`, which is what the one-liner behind `validationcloud.io/install.sh` fetches. The second step waits (up to about 10 minutes, with backoff) for `latest` to serve the new version before it installs. A red job means customers cannot install, and semantic-release will not retry a tag that exists, so fix it by hand. The repository cannot page anyone itself; enable failure notifications for the `Release` workflow so that someone is told.
+The build fails unless all three exist, because `@semantic-release/github` publishes a release without an asset it cannot read.
 
-The release job runs on the pinned Node.js version, so the bundle smoke test in `build-release.ts` uses the runtime customers get. Both jobs set `pnpm_config_verify_deps_before_run=false`: after the version in `package.json` changes, pnpm 11 would otherwise re-run the install, with lifecycle scripts, before the next `pnpm run`.
+The assets are built twice. The ones the GitHub release carries come from the maintainer's machine. The `publish-npm` job builds them again from the tag, on the pinned Node.js version so that the bundle smoke test in `build-release.ts` uses the runtime customers get, and `scripts/verify-published-assets.ts` fails the job before the npm publish unless the published assets are byte for byte what it built. The build is reproducible for that purpose: one commit and version give the same bytes on macOS and Linux.
+
+The `smoke-install` job installs in a clean Debian container twice and compares `valcloud --version` with the released version each time: from the pinned `releases/download/v<version>/install.sh`, and from `releases/latest/download/install.sh`, which is what the one-liner behind `validationcloud.io/install.sh` fetches. The second step waits (up to about 10 minutes, with backoff) for `latest` to serve the new version before it installs.
+
+Both builds set `pnpm_config_verify_deps_before_run=false`: after the version in `package.json` changes, pnpm 11 would otherwise re-run the install, with lifecycle scripts, before the next `pnpm run`.
+
+### When a release fails
+
+The repository cannot page anyone itself; enable failure notifications for the `Release` workflow so that someone is told.
+
+| Where it stopped                                                  | What customers have                     | What to do                                                                                                                                                             |
+| ----------------------------------------------------------------- | --------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| The command failed before it pushed the tag                       | The previous release                    | Fix the cause and run the command again.                                                                                                                               |
+| The command pushed the tag but did not publish the GitHub release | The previous release                    | semantic-release skips a tag that exists, so delete it with `git push origin :refs/tags/v<version>` and run the command again.                                         |
+| `publish-npm` failed comparing the assets                         | Assets the tagged commit does not build | Take the release down with `gh release delete v<version> --cleanup-tag --yes`, which puts `latest` back on the previous release, then find out why the build differed. |
+| `publish-npm` failed in a later step                              | The installer, but not the npm package  | Re-run it with `gh run rerun <run-id> --failed`. The tag and the GitHub release stay as they are.                                                                      |
+| `smoke-install` failed                                            | An installer that does not install      | Take the release down as above if npm does not have the version yet; otherwise release a fix.                                                                          |
 
 ### Bumping Node.js
 

@@ -3,16 +3,11 @@ const config = {
   plugins: [
     "@semantic-release/commit-analyzer",
     "@semantic-release/release-notes-generator",
-    // The npm plugin only writes the version into package.json: release.yml publishes to npm in a job of its own, on a GitHub-hosted runner, because trusted publishing does not support self-hosted runners.
+    // Only writes the version into package.json. release.yml publishes to npm, because npm's trusted publishing accepts a package only from the workflow it names, on a GitHub-hosted runner.
     ["@semantic-release/npm", { npmPublish: false }],
     [
       "@semantic-release/exec",
-      {
-        prepareCmd: "node scripts/build-release.ts ${nextRelease.version}",
-        // The smoke-install job in release.yml reads this output to know which version to expect.
-        successCmd:
-          '[ -n "$GITHUB_OUTPUT" ] || { echo "GITHUB_OUTPUT is not set, so the smoke-install job cannot learn the released version" >&2; exit 1; }; echo "version=${nextRelease.version}" >> "$GITHUB_OUTPUT"',
-      },
+      { prepareCmd: "node scripts/build-release.ts ${nextRelease.version}" },
     ],
     [
       "@semantic-release/github",
@@ -22,6 +17,8 @@ const config = {
           { path: "release/install.sh" },
           { path: "release/SHA256SUMS" },
         ],
+        // A failed release already shows in the maintainer's terminal; the default would also open an issue under their account.
+        failComment: false,
       },
     ],
   ],

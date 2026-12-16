@@ -67,6 +67,7 @@
     "prepack": "pnpm run rebuild",
     "prepare": "if git rev-parse --is-inside-work-tree >/dev/null 2>&1; then git config core.hooksPath .githooks; fi",
     "rebuild": "pnpm run clean && pnpm run build",
+    "release": "node scripts/release.ts",
     "test": "vitest run",
     "test:bundle": "node scripts/test-bundle.ts",
     "test:installer": "node scripts/build-release.ts && /bin/bash test/installer/run.sh",

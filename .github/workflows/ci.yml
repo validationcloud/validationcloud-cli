@@ -3,8 +3,9 @@ name: CI
 on:
   pull_request:
     types: [opened, reopened, synchronize]
-  # release.yml calls this workflow on every push to main, so main is checked there and not by a trigger of its own.
-  workflow_call:
+  # `pnpm run release` releases the head of main only after this run of it has passed.
+  push:
+    branches: [main]
 
 # No token by default; the job grants only what it needs.
 permissions: {}
