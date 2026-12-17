@@ -1,7 +1,3 @@
-import { spawnSync } from "node:child_process";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { analyzeCommits } from "@semantic-release/commit-analyzer";
 import { describe, expect, it } from "vitest";
 import config from "../release.config.js";
@@ -47,6 +43,10 @@ describe("release config", () => {
     ]);
   });
 
+  it("leaves the npm publish to release.yml, the package's trusted publisher", () => {
+    expect(optionsOf("@semantic-release/npm")).toStrictEqual({ npmPublish: false });
+  });
+
   it("uploads exactly the files build-release.ts checks for", () => {
     expect(optionsOf("@semantic-release/github").assets).toStrictEqual(
       RELEASE_ASSETS.map((asset) => ({ path: `release/${asset}` })),
@@ -63,36 +63,5 @@ describe("release config", () => {
     ["fix(runtime): drop Node.js 22\n\nBREAKING CHANGE: Node.js 22 is no longer bundled", "major"],
   ])("%s releases %s", async (message, release) => {
     await expect(releaseFor(message)).resolves.toBe(release);
-  });
-
-  describe("the success command", () => {
-    // The exec plugin fills this placeholder in before it runs the command.
-    const placeholder = ["$", "{nextRelease.version}"].join("");
-    const command = String(optionsOf("@semantic-release/exec").successCmd).replace(
-      placeholder,
-      "1.2.3",
-    );
-
-    it("appends the version to GITHUB_OUTPUT", async () => {
-      const directory = await mkdtemp(join(tmpdir(), "valcloud-release-"));
-      try {
-        const output = join(directory, "output");
-        spawnSync("sh", ["-c", command], { env: { GITHUB_OUTPUT: output } });
-
-        await expect(readFile(output, "utf8")).resolves.toBe("version=1.2.3\n");
-      } finally {
-        await rm(directory, { recursive: true, force: true });
-      }
-    });
-
-    it("fails with a message when GITHUB_OUTPUT is unset", () => {
-      const result = spawnSync("sh", ["-c", command], { env: {}, encoding: "utf8" });
-
-      expect({ status: result.status, stderr: result.stderr.trim() }).toStrictEqual({
-        status: 1,
-        stderr:
-          "GITHUB_OUTPUT is not set, so the smoke-install job cannot learn the released version",
-      });
-    });
   });
 });

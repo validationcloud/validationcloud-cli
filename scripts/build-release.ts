@@ -11,7 +11,7 @@ import { NODE_DIST_URL, releaseAssetUrl, renderInstallerFile } from "./render-in
 import { asBlockComment, collectNotices, formatNotices } from "./third-party-notices.ts";
 
 const root = join(import.meta.dirname, "..");
-const releaseDirectory = join(root, "release");
+export const releaseDirectory = join(root, "release");
 
 export const RELEASE_ASSETS = ["valcloud.mjs", "install.sh", "SHA256SUMS"] as const;
 
