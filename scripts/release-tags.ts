@@ -1,6 +1,6 @@
 import * as z from "zod";
 
-export const GithubReleases = z.array(z.object({ tagName: z.string(), isDraft: z.boolean() }));
+export const GithubReleases = z.array(z.object({ tag_name: z.string(), draft: z.boolean() }));
 export type GithubReleases = z.infer<typeof GithubReleases>;
 
 // Only a plain version is a release to semantic-release, and any other tag name could carry shell syntax into the removal command.
@@ -20,11 +20,11 @@ export function removalOfUnpublished(
   repositoryUrl: string,
 ): string | undefined {
   const repositorySlug = new URL(repositoryUrl).pathname.slice(1);
-  const release = releases.find(({ tagName }) => tagName === tag);
+  const release = releases.find(({ tag_name }) => tag_name === tag);
   if (release === undefined) {
     return `gh api --method DELETE repos/${repositorySlug}/git/refs/tags/${tag}`;
   }
-  if (release.isDraft) {
+  if (release.draft) {
     return `gh release delete ${tag} --repo ${repositorySlug} --cleanup-tag --yes`;
   }
   return undefined;

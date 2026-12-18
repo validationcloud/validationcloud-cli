@@ -30,19 +30,19 @@ describe("removalOfUnpublished", () => {
 
   it("leaves a tag whose release is published", () => {
     expect(
-      removalOfUnpublished("v0.5.0", [{ tagName: "v0.5.0", isDraft: false }], repositoryUrl),
+      removalOfUnpublished("v0.5.0", [{ tag_name: "v0.5.0", draft: false }], repositoryUrl),
     ).toBeUndefined();
   });
 
   it("deletes a tag that has no release", () => {
     expect(
-      removalOfUnpublished("v0.5.0", [{ tagName: "v0.4.0", isDraft: false }], repositoryUrl),
+      removalOfUnpublished("v0.5.0", [{ tag_name: "v0.4.0", draft: false }], repositoryUrl),
     ).toBe("gh api --method DELETE repos/validationcloud/validationcloud-cli/git/refs/tags/v0.5.0");
   });
 
   it("deletes a draft release together with its tag", () => {
     expect(
-      removalOfUnpublished("v0.5.0", [{ tagName: "v0.5.0", isDraft: true }], repositoryUrl),
+      removalOfUnpublished("v0.5.0", [{ tag_name: "v0.5.0", draft: true }], repositoryUrl),
     ).toBe(
       "gh release delete v0.5.0 --repo validationcloud/validationcloud-cli --cleanup-tag --yes",
     );
