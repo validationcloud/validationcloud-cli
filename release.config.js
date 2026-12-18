@@ -17,8 +17,8 @@ const config = {
           { path: "release/install.sh" },
           { path: "release/SHA256SUMS" },
         ],
-        // A failed release already shows in the maintainer's terminal; the default would also open an issue under their account.
-        failComment: false,
+        successCommentCondition: false,
+        failCommentCondition: false,
       },
     ],
   ],

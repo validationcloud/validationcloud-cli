@@ -29,20 +29,18 @@ pnpm run lint:shell               # shellcheck on the installer and its tests
 
 ## Releasing
 
-Merging into `main` releases nothing by itself. A maintainer releases the head of `main` with one command:
+A merge does not publish a release. Wait for CI to pass on `main`, then open [Actions → Release](https://github.com/validationcloud/validationcloud-cli/actions/workflows/release.yml) and choose **Run workflow** on `main`. Leave the preview box checked to see the next version and notes. Clear it to publish the GitHub release. From the command line:
 
 ```sh
-pnpm run release --dry-run        # print the next version and its notes; changes nothing
-pnpm run release
+gh workflow run release.yml --ref main -f dry_run=true    # preview
+gh workflow run release.yml --ref main -f dry_run=false   # publish
 ```
 
-It works from any checkout, whatever state that is in: it clones `main` afresh, waits for that commit's CI run to pass, and then has semantic-release tag the commit and publish the GitHub release with the installer assets. Publishing the GitHub release starts the `Release` workflow, which smoke-tests the installer, waits for an approval, and then publishes the same version to npm. The command ends with a link to that workflow. Approve the run there (**Review deployments**) once the smoke test has passed; the release is done when the run is green.
+Each run uses the head of `main` at dispatch. If `main` has moved since your preview, check the new commits before publishing. The workflow refuses a stale checkout or a commit without a successful push CI run. A preview or a commit range with no release skips the installer and npm jobs.
 
-The command needs the VPN and a `gh` login that may push to this repository. It releases under `gh`'s active account (`gh auth status`), or under `GH_TOKEN` or `GITHUB_TOKEN` when one is set, as in `GH_TOKEN=$(gh auth token --user <login>) pnpm run release`; a fine-grained token does not work. semantic-release comments on the released pull requests under that account.
+The organization runner (`public`) can push tags and publish GitHub releases. Its runner group allows only `validationcloud/validationcloud-cli/.github/workflows/release.yml@refs/heads/main`. The workflow passes the released version directly to the hosted jobs because a release created with `GITHUB_TOKEN` does not start another workflow.
 
-Two constraints split the release this way. The organization's GitHub IP allow list refuses GitHub-hosted runners, so no workflow can push the tag or create the GitHub release. And npm's trusted publishing accepts the package only from `release.yml` on a GitHub-hosted runner, so the npm publish cannot happen anywhere else. The published GitHub release is the handoff between the two.
-
-The approval guards that handoff. Whoever can write to the repository can publish a GitHub release, from any commit, so the `publish-npm` job runs in the `npm` environment (repository settings, Environments), which accepts only `v*` tags and waits for one of its reviewers. npm's trusted publisher for the package names the same environment, so a workflow that leaves it out cannot publish. Approve only a release that a maintainer started with `pnpm run release`.
+After the installer passes, check the commit and version in the same run and choose **Review deployments** to approve publishing to npm. The `npm` environment must allow only the `main` branch and require a reviewer. npm trusts `release.yml` in that environment on a GitHub-hosted runner. The release is complete when the npm job succeeds.
 
 semantic-release picks the version from the squash commits since the last release, whose titles and bodies are the pull requests':
 
@@ -69,24 +67,18 @@ The build fails unless all three exist, because `@semantic-release/github` publi
 
 The `smoke-install` job installs in a clean Debian container twice and compares `valcloud --version` with the released version each time: from the pinned `releases/download/v<version>/install.sh`, and from `releases/latest/download/install.sh`, which is what the one-liner behind `validationcloud.io/install.sh` fetches. The second step waits (up to about 10 minutes, with backoff) for `latest` to serve the new version before it installs. A newer release published in the meantime takes `latest` over and fails that step, so let a release's `Release` run finish before starting the next one.
 
-The `publish-npm` job runs after it, so the assets are built twice. The ones the GitHub release carries come from the maintainer's machine. `publish-npm` builds them again from the tag, on the pinned Node.js version so that the bundle smoke test in `build-release.ts` uses the runtime customers get, and `scripts/verify-published-assets.ts` fails the job before the npm publish unless the published assets are byte for byte what it built. The build is reproducible for that purpose: one commit and version give the same bytes on macOS and Linux.
+The `publish-npm` job runs after it, so the assets are built twice. The organization runner builds the GitHub assets. `publish-npm` builds them again from the same commit, on the pinned Node.js version so that the bundle smoke test in `build-release.ts` uses the runtime customers get, and `scripts/verify-published-assets.ts` fails the job before the npm publish unless the published assets are byte for byte what it built. The build is reproducible for that purpose: one commit and version give the same bytes on macOS and Linux.
 
 Both builds set `pnpm_config_verify_deps_before_run=false`: after the version in `package.json` changes, pnpm 11 would otherwise re-run the install, with lifecycle scripts, before the next `pnpm run`.
 
 ### When a release fails
 
-npm never takes a version back, while a GitHub release can be withdrawn. That is why the npm publish is the last step, and why a release that fails before it is undone, fixed and released again under the same version. To undo one, cancel its `Release` run if that is still going (`gh run cancel <run-id>`), then run `gh release delete v<version> --cleanup-tag --yes`: it removes the release and its tag, and `releases/latest` serves the previous release again. The pull request comments of the undone attempt stay, and the next attempt adds its own. Someone may have installed the undone release in the meantime, and the next attempt publishes different files under the same version, so undo promptly.
+npm never takes a version back, while a GitHub release can be withdrawn. That is why the npm publish is the last step, and why a release that fails before it is undone, fixed and released again under the same version. To undo one, cancel its `Release` run if that is still going (`gh run cancel <run-id>`), then run `gh release delete v<version> --cleanup-tag --yes`: it removes the release and its tag, and `releases/latest` serves the previous release again. Someone may have installed the undone release in the meantime, and the next attempt publishes different files under the same version, so undo promptly.
 
-| What happened                                                                              | What to do                                                                                                                                                                                                                                                                                           |
-| ------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| The command failed and named no `v<version>`                                               | Nothing was published. Fix the cause and run the command again.                                                                                                                                                                                                                                      |
-| The command said that `v<version>` is tagged but its release was never published           | Run the command it printed, then `pnpm run release` again.                                                                                                                                                                                                                                           |
-| The command failed after saying that `v<version>` is on GitHub                             | The release is out and the workflow is running. The failure is in semantic-release's follow-up, such as its pull request comments, and needs no repair.                                                                                                                                              |
-| No `Release` run started, `smoke-install` failed, or `publish-npm` failed before `Publish` | For a failure the release did not cause, such as a network error, `gh run rerun <run-id> --failed` is enough. Otherwise undo the release, fix the cause and release again. A failed asset comparison means the release did not match its commit: find out why the maintainer's build differed first. |
-| A `Release` run that no maintainer started is waiting for approval                         | Reject it, then undo the release.                                                                                                                                                                                                                                                                    |
-| `publish-npm` failed in `Publish`                                                          | If `npm view @validationcloud/cli@<version> version` prints the version, the publish went through. Otherwise re-run the job with `gh run rerun <run-id> --failed`.                                                                                                                                   |
-
-A workflow run uses the `release.yml` of the tagged commit, so re-running a run never picks up a fix merged later; undo the release and release again from the fixed `main`.
+- If CI has not passed or `main` moved, start a new run after CI passes on the new head.
+- If the release job fails, check GitHub for the tag and release before retrying. If only a tag or draft exists, verify it belongs to the failed attempt and use the cleanup command from the log. If the release is already public but the job failed before passing the version on, undo the release before starting a new run. Otherwise semantic-release sees the tag and skips that version.
+- For a transient failure in the installer or npm job, use `gh run rerun <run-id> --failed`. If the publish step failed, check `npm view @validationcloud/cli@<version> version` first. If it prints the version, do not retry or remove the release.
+- If the assets differ, reject the publish and investigate why the two builds disagree. If a fix is needed before npm publication, undo the GitHub release and start a new run from the fixed `main`. A rerun still uses the original commit.
 
 The repository cannot page anyone itself; enable failure notifications for the `Release` workflow so that someone is told.
 

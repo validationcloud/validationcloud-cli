@@ -10,7 +10,6 @@ async function download(url: string): Promise<Buffer> {
   return Buffer.from(await response.arrayBuffer());
 }
 
-// A maintainer's machine built the published assets. The build is reproducible, so the assets match their tag only if building that tag here gives the same bytes.
 async function main(): Promise<void> {
   const { version } = packageJson;
   for (const asset of RELEASE_ASSETS) {
