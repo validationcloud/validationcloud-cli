@@ -1,106 +1,56 @@
 import { execFileSync } from "node:child_process";
-import { mkdtemp, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { parseArgs } from "node:util";
-import packageJson from "../package.json" with { type: "json" };
+import { appendFile } from "node:fs/promises";
+import semanticRelease from "semantic-release";
+import * as z from "zod";
 import { GithubReleases, newestVersionTag, removalOfUnpublished } from "./release-tags.ts";
 
-const USAGE = `usage: pnpm run release [--dry-run]
+const Environment = z.object({
+  GITHUB_REPOSITORY: z.literal("validationcloud/validationcloud-cli"),
+  GITHUB_REF: z.literal("refs/heads/main"),
+  GITHUB_SHA: z.string().regex(/^[a-f0-9]{40}$/u),
+  GITHUB_OUTPUT: z.string().min(1),
+  GITHUB_TOKEN: z.string().min(1),
+  DRY_RUN: z.enum(["true", "false"]),
+});
 
-Releases the head of main from a fresh clone: waits for its CI run to pass, then
-tags it and publishes the GitHub release. The published release starts the
-Release workflow, which publishes the same version to npm once approved.
+const PushRuns = z.object({
+  workflow_runs: z.array(z.object({ conclusion: z.string().nullable() })),
+});
 
-Needs the VPN, git, pnpm and a gh login that may push to the repository. To release under
-another account than gh's active one, set GH_TOKEN to a classic or OAuth token,
-such as GH_TOKEN=$(gh auth token --user <login>).
+const environment = Environment.safeParse(process.env);
+if (!environment.success || process.argv.length !== 2) {
+  throw new Error("Run the Release workflow on main in GitHub Actions.");
+}
+const {
+  GITHUB_REPOSITORY,
+  GITHUB_TOKEN,
+  GITHUB_SHA: sha,
+  GITHUB_OUTPUT,
+  DRY_RUN,
+} = environment.data;
 
-  --dry-run  print the version and notes of the next release; change nothing`;
-
-const repository = packageJson.repository.url.replace(/^git\+/u, "").replace(/\.git$/u, "");
-
-function run(command: string, args: string[], cwd: string, env = process.env): void {
-  execFileSync(command, args, { cwd, env, stdio: "inherit" });
+async function github(path: string): Promise<unknown> {
+  const response = await fetch(`https://api.github.com/repos/${GITHUB_REPOSITORY}/${path}`, {
+    headers: { Authorization: `Bearer ${GITHUB_TOKEN}` },
+  });
+  if (!response.ok) throw new Error(`GET ${path} returned ${response.status}`);
+  return response.json();
 }
 
-function read(command: string, args: string[], cwd: string): string {
-  return execFileSync(command, args, {
-    cwd,
-    encoding: "utf8",
-    stdio: ["ignore", "pipe", "inherit"],
-  }).trim();
+function git(...args: string[]): string {
+  return execFileSync("git", args, { encoding: "utf8" }).trim();
 }
 
-// The working checkout may be behind, dirty or on another branch; a clone is exactly what GitHub has.
-function cloneMain(directory: string): void {
-  run(
-    "git",
-    [
-      "clone",
-      "--quiet",
-      // semantic-release runs a bare `git tag <name> <commit>`, which fails for want of a message where the maintainer's own git config signs tags.
-      "--config",
-      "tag.gpgSign=false",
-      // The installer is built from this checkout, and bash rejects one with CRLF line endings.
-      "--config",
-      "core.autocrlf=false",
-      repository,
-      ".",
-    ],
-    directory,
-  );
-}
-
-// Pull requests are checked before the squash, so only the push run on main has tested the commit that gets tagged.
-function awaitPassingCi(commit: string, clone: string): void {
-  const runId = read(
-    "gh",
-    [
-      "run",
-      "list",
-      "--workflow",
-      "ci.yml",
-      "--event",
-      "push",
-      "--commit",
-      commit,
-      "--limit",
-      "1",
-      "--json",
-      "databaseId",
-      "--jq",
-      ".[].databaseId",
-    ],
-    clone,
-  );
-  if (runId === "") {
-    throw new Error(
-      `CI has no run yet for ${commit}, the head of main; one starts moments after a merge`,
-    );
-  }
-  try {
-    run("gh", ["run", "watch", runId, "--exit-status"], clone);
-  } catch (error) {
-    throw new Error(`CI did not pass for ${commit}, the head of main, so it is not released`, {
-      cause: error,
-    });
-  }
-}
-
-// Asks GitHub and not the clone, where a tag whose push failed would still show.
-function newestTagOnGitHub(clone: string): string | undefined {
+function newestRemoteTag(): string | undefined {
   return newestVersionTag(
-    read("git", ["ls-remote", "--tags", "--refs", "--sort=-v:refname", "origin", "v*"], clone),
+    git("ls-remote", "--tags", "--refs", "--sort=-v:refname", "origin", "v*"),
   );
 }
 
-function requirePublished(tag: string | undefined, clone: string): void {
+async function requirePublished(tag: string | undefined): Promise<void> {
   if (tag === undefined) return;
-  const releases = GithubReleases.parse(
-    JSON.parse(read("gh", ["release", "list", "--json", "tagName,isDraft"], clone)),
-  );
-  const removal = removalOfUnpublished(tag, releases, repository);
+  const releases = GithubReleases.parse(await github("releases?per_page=100"));
+  const removal = removalOfUnpublished(tag, releases, `https://github.com/${GITHUB_REPOSITORY}`);
   if (removal !== undefined) {
     throw new Error(
       `${tag} is tagged on GitHub but its release was never published. Remove it with \`${removal}\`, then run this again.`,
@@ -109,68 +59,37 @@ function requirePublished(tag: string | undefined, clone: string): void {
 }
 
 async function main(): Promise<void> {
-  const { values } = parseArgs({
-    options: {
-      "dry-run": { type: "boolean", default: false },
-      help: { type: "boolean", short: "h", default: false },
-    },
-    strict: true,
+  const dryRun = DRY_RUN === "true";
+  const runs = PushRuns.parse(
+    await github(`actions/workflows/ci.yml/runs?branch=main&event=push&head_sha=${sha}&per_page=1`),
+  );
+  if (runs.workflow_runs[0]?.conclusion !== "success") {
+    throw new Error(`Wait for push CI to pass for ${sha} on main before releasing.`);
+  }
+
+  await requirePublished(newestRemoteTag());
+  if (
+    git("rev-parse", "HEAD") !== sha ||
+    git("ls-remote", "origin", "refs/heads/main") !== `${sha}\trefs/heads/main`
+  ) {
+    throw new Error(`${sha} is not the checked-out head of main. Start a new Release run.`);
+  }
+
+  const result = await semanticRelease({ dryRun }).catch(async () => {
+    await requirePublished(newestRemoteTag());
+    throw new Error("semantic-release failed; see its output above.");
   });
-  if (values.help) {
-    console.log(USAGE);
+  if (dryRun) {
+    console.error("Preview only. No tag or release was published.");
     return;
   }
-
-  const clone = await mkdtemp(join(tmpdir(), "valcloud-release-"));
-  try {
-    cloneMain(clone);
-    const token = read("gh", ["auth", "token"], clone);
-    const tagBefore = newestTagOnGitHub(clone);
-    requirePublished(tagBefore, clone);
-    const commit = read("git", ["rev-parse", "HEAD"], clone);
-    awaitPassingCi(commit, clone);
-    // --ignore-scripts keeps dependency lifecycle scripts from running on the maintainer's machine.
-    run("pnpm", ["install", "--frozen-lockfile", "--ignore-scripts"], clone);
-
-    let failure: Error | undefined;
-    try {
-      run(
-        "pnpm",
-        [
-          "exec",
-          "semantic-release",
-          // Outside a CI service semantic-release otherwise only ever does a dry run.
-          "--no-ci",
-          ...(values["dry-run"] ? ["--dry-run"] : []),
-        ],
-        clone,
-        {
-          ...process.env,
-          GH_TOKEN: token,
-          // The release writes the version into package.json, after which pnpm 11 would re-run the install, with lifecycle scripts, before the next `pnpm run`.
-          pnpm_config_verify_deps_before_run: "false",
-        },
-      );
-    } catch (error) {
-      // semantic-release ends its error output without a newline.
-      console.error();
-      failure = new Error("semantic-release failed; its output above says why", { cause: error });
-    }
-
-    const tag = newestTagOnGitHub(clone);
-    requirePublished(tag, clone);
-    if (tag !== undefined && tag !== tagBefore) {
-      console.error(
-        `${tag} is on GitHub. The Release workflow now smoke-tests the installer, then waits for approval to publish to npm:`,
-        `${repository}/actions/workflows/release.yml`,
-      );
-    } else if (failure === undefined && !values["dry-run"]) {
-      console.error("Nothing was released; semantic-release says why above.");
-    }
-    if (failure !== undefined) throw failure;
-  } finally {
-    await rm(clone, { recursive: true, force: true });
+  if (result === false) return;
+  const ref = `refs/tags/${result.nextRelease.gitTag}`;
+  if (git("ls-remote", "origin", ref) !== `${sha}\t${ref}`) {
+    throw new Error(`${ref} does not point to the released commit ${sha}.`);
   }
+  await requirePublished(result.nextRelease.gitTag);
+  await appendFile(GITHUB_OUTPUT, `version=${result.nextRelease.version}\n`);
 }
 
 try {

@@ -1,0 +1,8 @@
+self-hosted-runner:
+  labels: [public]
+
+paths:
+  .github/workflows/release.yml:
+    ignore:
+      # actionlint 1.7.12 does not know the key yet (rhysd/actionlint#657).
+      - 'unexpected key "queue" for "concurrency" section'

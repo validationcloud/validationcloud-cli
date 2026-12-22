@@ -3,7 +3,7 @@ name: CI
 on:
   pull_request:
     types: [opened, reopened, synchronize]
-  # `pnpm run release` releases the head of main only after this run of it has passed.
+  # Release checks the push run because the squash commit differs from the PR.
   push:
     branches: [main]
 
